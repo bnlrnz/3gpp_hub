@@ -47,7 +47,7 @@
   {% if apps %}
   <div class="apps">
     {% for app in apps %}
-    <a class="app" href="{{ app.url }}">
+    <a class="app" href="{{ app.url }}" target="_blank" rel="noopener noreferrer">
       <strong>{{ app.name }}</strong>
       <span>{{ app.description }}</span>
     </a>
