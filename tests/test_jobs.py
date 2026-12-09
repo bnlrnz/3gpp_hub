@@ -100,6 +100,24 @@ scas_list = "{scas_list}"
     assert database.is_file()
 
 
+def test_scas_job_accepts_log_written_by_processor(tmp_path):
+    processor_body = VALID_PROCESSOR + "\nopen('update.log', 'w').write('ok')\n"
+    downloader, processor, scas_list = _fake_scas(tmp_path, processor_body)
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.scas]
+type = "scas"
+downloader = "{downloader}"
+processor = "{processor}"
+scas_list = "{scas_list}"
+""")
+    status = JobRunner(config).run("scas")
+    assert status["status"] == "ok", status
+    assert (tmp_path / "state" / "scas" / "update.log").read_text() == "ok"
+
+
 def test_scas_failure_restores_previous_database(tmp_path):
     downloader, processor, scas_list = _fake_scas(
         tmp_path, "import sys\nsys.exit(1)\n"

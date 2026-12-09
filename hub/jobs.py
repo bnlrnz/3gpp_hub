@@ -156,11 +156,13 @@ class JobRunner:
             )
             self._validate_scas(database)
 
+            # text_extr writes here through SCAS_PROCESSOR_LOG. Only fall back
+            # to the processor directory (a writable checkout) when it did not.
             processor_log = workdir / "update.log"
             if not processor_log.exists():
-                processor_log = processor.parent / "update.log"
-            if processor_log.exists():
-                shutil.copy2(processor_log, workdir / "update.log")
+                fallback = processor.parent / "update.log"
+                if fallback.exists():
+                    shutil.copy2(fallback, processor_log)
         except Exception:
             if backup.exists():
                 shutil.copy2(backup, database)
