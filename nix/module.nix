@@ -54,7 +54,8 @@ let
     };
   };
 
-  environment = lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnvironment;
+  environment = lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnvironment
+    ++ [ "HOME=${cfg.stateDir}" ];
 
   serviceConfig = {
     User = cfg.user;
