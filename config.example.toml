@@ -61,10 +61,12 @@ description = "Filter meeting documents and build contribution tables"
 
 [notify]
 enabled = false
-host = "localhost"
-port = 587
-starttls = true
-username = ""
-sender = "3gpp-hub@b3lo.de"
+host = "mail.b3lo.de"
+port = 465
+starttls = false
+ssl = true
+username = "hub@b3lo.de"
+password_file = "/run/secrets/hub_mail_password"
+sender = "hub@b3lo.de"
 recipients = ["ben@b3lo.de"]
 subject_prefix = "[3GPP Hub]"

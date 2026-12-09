@@ -37,7 +37,9 @@ class Notify:
     host: str = "localhost"
     port: int = 25
     starttls: bool = False
+    ssl: bool = False
     username: str = ""
+    password_file: str = ""
     sender: str = "3gpp-hub@localhost"
     recipients: list[str] = field(default_factory=list)
     subject_prefix: str = "[3GPP Hub]"

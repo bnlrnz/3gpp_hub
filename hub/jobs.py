@@ -152,10 +152,13 @@ class JobRunner:
                 [sys.executable, str(processor), "-f", str(workdir)],
                 cwd=workdir,
                 timeout=job.timeout,
+                env={"SCAS_PROCESSOR_LOG": str(workdir / "update.log")},
             )
             self._validate_scas(database)
 
-            processor_log = processor.parent / "update.log"
+            processor_log = workdir / "update.log"
+            if not processor_log.exists():
+                processor_log = processor.parent / "update.log"
             if processor_log.exists():
                 shutil.copy2(processor_log, workdir / "update.log")
         except Exception:

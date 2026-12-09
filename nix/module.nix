@@ -43,10 +43,14 @@ let
       host = cfg.notify.host;
       port = cfg.notify.port;
       starttls = cfg.notify.starttls;
+      ssl = cfg.notify.ssl;
       username = cfg.notify.username;
       sender = cfg.notify.sender;
       recipients = cfg.notify.recipients;
       subject_prefix = cfg.notify.subjectPrefix;
+    }
+    // lib.optionalAttrs (cfg.notify.passwordFile != null) {
+      password_file = cfg.notify.passwordFile;
     };
   };
 
@@ -237,10 +241,20 @@ in
         default = false;
         description = "Issue STARTTLS before sending.";
       };
+      ssl = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Use implicit TLS (SMTP_SSL).";
+      };
       username = lib.mkOption {
         type = lib.types.str;
         default = "";
-        description = "SMTP username. The password is read from HUB_SMTP_PASSWORD.";
+        description = "SMTP username. The password is read from HUB_SMTP_PASSWORD or passwordFile.";
+      };
+      passwordFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = "File containing the SMTP password. Use a sops secret path.";
       };
       sender = lib.mkOption {
         type = lib.types.str;

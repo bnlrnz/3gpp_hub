@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import smtplib
 from email.message import EmailMessage
+from pathlib import Path
 
 from .config import Notify
 
@@ -39,8 +40,11 @@ def send_digest(notify: Notify, body: str, subject: str = "daily update") -> boo
 
     username = notify.username or os.environ.get("HUB_SMTP_USERNAME", "")
     password = os.environ.get("HUB_SMTP_PASSWORD", "")
+    if not password and notify.password_file:
+        password = Path(notify.password_file).read_text().strip()
 
-    with smtplib.SMTP(notify.host, notify.port, timeout=30) as smtp:
+    smtp_class = smtplib.SMTP_SSL if notify.ssl else smtplib.SMTP
+    with smtp_class(notify.host, notify.port, timeout=30) as smtp:
         if notify.starttls:
             smtp.starttls()
         if username:
