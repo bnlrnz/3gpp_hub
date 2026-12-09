@@ -55,7 +55,10 @@ let
   };
 
   environment = lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnvironment
-    ++ [ "HOME=${cfg.stateDir}" ];
+    ++ [
+      "HOME=${cfg.stateDir}"
+      "HUB_CONFIG=${configFile}"
+    ];
 
   serviceConfig = {
     User = cfg.user;
@@ -343,7 +346,7 @@ in
       wants = [ "network-online.target" ];
       path = cfg.extraPackages;
       serviceConfig = serviceConfig // {
-        ExecStart = "${pkg}/bin/3gpp-hub -c ${configFile} serve";
+        ExecStart = "${pkg}/bin/3gpp-hub-serve --bind ${cfg.host}:${toString cfg.port} hub.wsgi:app";
       };
     };
 

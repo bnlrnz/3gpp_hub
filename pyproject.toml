@@ -7,7 +7,7 @@ name = "3gpp-hub"
 version = "0.1.0"
 description = "Landing page and scheduled updates for the 3GPP tools"
 requires-python = ">=3.11"
-dependencies = ["Flask>=3.1"]
+dependencies = ["Flask>=3.1", "gunicorn>=23"]
 
 [project.scripts]
 3gpp-hub = "hub.__main__:main"

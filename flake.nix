@@ -16,16 +16,35 @@
       packages = forAllSystems (
         system: pkgs:
         let
-          python = pkgs.python312Packages;
-          hub = python.buildPythonApplication {
+          runtimePython = pkgs.python312.withPackages (ps: [
+            ps.flask
+            ps.gunicorn
+          ]);
+
+          hub = pkgs.stdenv.mkDerivation {
             pname = "3gpp-hub";
             version = "0.1.0";
-            pyproject = true;
             src = self;
 
-            build-system = [ python.setuptools ];
-            dependencies = [ python.flask ];
-            doCheck = false;
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+            dontConfigure = true;
+            dontBuild = true;
+
+            installPhase = ''
+              runHook preInstall
+
+              mkdir -p $out/share/3gpp-hub
+              cp -r hub pyproject.toml README.md $out/share/3gpp-hub/
+
+              makeWrapper ${runtimePython}/bin/gunicorn $out/bin/3gpp-hub-serve \
+                --add-flags "--chdir $out/share/3gpp-hub --pythonpath $out/share/3gpp-hub --workers 1 --threads 4"
+
+              makeWrapper ${runtimePython}/bin/python $out/bin/3gpp-hub \
+                --add-flags "-m hub" \
+                --prefix PYTHONPATH : "$out/share/3gpp-hub"
+
+              runHook postInstall
+            '';
 
             meta = with pkgs.lib; {
               description = "Landing page and scheduled updates for the 3GPP tools";
@@ -54,6 +73,7 @@
         let
           python = pkgs.python312.withPackages (ps: [
             ps.flask
+            ps.gunicorn
             ps.pytest
             ps.ruff
           ]);

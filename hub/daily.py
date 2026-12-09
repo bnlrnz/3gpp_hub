@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 from .config import Config
 from .jobs import JobBusy, JobRunner
@@ -24,7 +25,10 @@ def run_daily(config: Config) -> tuple[list[dict], bool]:
     body = format_digest(results)
     send_digest(config.notify, body)
 
-    report = {"ran_at": results[0]["started"] if results else None, "results": results}
+    report = {
+        "ran_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "results": results,
+    }
     path = config.state_dir / "daily.json"
     path.write_text(json.dumps(report, indent=2))
     failed = any(result["status"] not in ("ok", "busy") for result in results)
