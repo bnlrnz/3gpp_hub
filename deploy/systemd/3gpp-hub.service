@@ -1,0 +1,16 @@
+[Unit]
+Description=3GPP Hub landing page
+After=network.target
+
+[Service]
+Type=simple
+User=3gpp-hub
+Group=3gpp-hub
+WorkingDirectory=/opt/3gpp_hub
+ExecStart=/opt/3gpp_hub/.venv/bin/python -m hub -c /etc/3gpp-hub/config.toml serve
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

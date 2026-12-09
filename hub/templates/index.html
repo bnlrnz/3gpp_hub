@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3GPP Hub</title>
+  <style>
+    :root { color-scheme: light dark; --line: #d8dde3; --muted: #65707c; --ok: #1a7f37; --bad: #b42318; --run: #9a6700; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #f6f8fa; color: #1f2328; }
+    main { max-width: 1040px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+    h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+    .sub { color: var(--muted); margin: 0 0 2rem; }
+    h2 { font-size: 1.1rem; margin: 2rem 0 .75rem; }
+    .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .75rem; }
+    .app { display: block; padding: 1rem; border: 1px solid var(--line); border-radius: 8px;
+           background: #fff; color: inherit; text-decoration: none; }
+    .app:hover { border-color: #8c959f; }
+    .app strong { display: block; margin-bottom: .2rem; }
+    .app span { color: var(--muted); font-size: .9rem; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    th, td { text-align: left; padding: .6rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    tr:last-child td { border-bottom: 0; }
+    th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .badge { font-weight: 600; }
+    .ok { color: var(--ok); } .failed { color: var(--bad); } .running { color: var(--run); }
+    .muted { color: var(--muted); font-size: .9rem; }
+    .warn { color: var(--bad); font-weight: 600; }
+    form { margin: 0; }
+    button { font: inherit; padding: .25rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+    button:hover { border-color: #8c959f; }
+    pre { margin: .4rem 0 0; padding: .5rem; background: #f0f3f6; border-radius: 6px; font-size: .8rem; overflow-x: auto; max-height: 12rem; }
+    summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+    footer { margin-top: 3rem; color: var(--muted); font-size: .8rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>3GPP Hub</h1>
+  <p class="sub">Landing page and scheduled updates for the 3GPP tools.</p>
+
+  <h2>Applications</h2>
+  {% if apps %}
+  <div class="apps">
+    {% for app in apps %}
+    <a class="app" href="{{ app.url }}">
+      <strong>{{ app.name }}</strong>
+      <span>{{ app.description }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">No applications configured.</p>
+  {% endif %}
+
+  <h2>Updates</h2>
+  {% if jobs %}
+  <table>
+    <thead>
+      <tr><th>Job</th><th>Schedule</th><th>Last run</th><th>Result</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for job in jobs %}
+      <tr>
+        <td>
+          <strong>{{ job.name }}</strong>
+          {% if job.description %}<div class="muted">{{ job.description }}</div>{% endif %}
+        </td>
+        <td class="muted">{{ job.schedule }}</td>
+        <td class="muted">
+          {% if job.status and job.status.finished %}{{ job.status.finished }}{% else %}never{% endif %}
+        </td>
+        <td>
+          {% if job.status %}
+            <span class="badge {{ job.status.status }}">{{ job.status.status }}</span>
+            {% if job.status.duration_s is not none %}<span class="muted"> {{ job.status.duration_s }}s</span>{% endif %}
+            {% if job.status.error %}<div class="muted">{{ job.status.error.split('\n')[0] }}</div>{% endif %}
+            {% if job.status.output %}
+            <details><summary>output</summary><pre>{{ job.status.output }}</pre></details>
+            {% endif %}
+          {% else %}
+            <span class="muted">never run</span>
+          {% endif %}
+          {% if job.divergence %}
+            {% if job.divergence.differ %}
+            <div class="warn">data diverges from viewer: canonical {{ job.divergence.canonical }} / viewer {{ job.divergence.viewer }}</div>
+            {% else %}
+            <div class="muted">viewer data matches canonical</div>
+            {% endif %}
+          {% endif %}
+        </td>
+        <td>
+          <form method="post" action="{{ url_for('run_job', name=job.name) }}">
+            <button type="submit"
+              {% if job.status and job.status.status == 'running' %}disabled{% endif %}>Run</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No jobs configured.</p>
+  {% endif %}
+
+  <footer>State: {{ state_dir }}</footer>
+</main>
+</body>
+</html>

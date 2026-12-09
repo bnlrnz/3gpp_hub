@@ -1,0 +1,11 @@
+[Unit]
+Description=3GPP Hub daily checks and digest
+
+[Service]
+Type=oneshot
+User=3gpp-hub
+Group=3gpp-hub
+WorkingDirectory=/opt/3gpp_hub
+ExecStart=/opt/3gpp_hub/.venv/bin/python -m hub -c /etc/3gpp-hub/config.toml daily
+NoNewPrivileges=true
+PrivateTmp=true

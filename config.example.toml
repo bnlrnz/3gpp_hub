@@ -1,0 +1,68 @@
+# Copy to config.toml and adjust paths. `state.dir` is relative to this file.
+
+[server]
+host = "127.0.0.1"
+port = 8090
+
+[state]
+dir = "./state"
+
+[[apps]]
+name = "Spec Butler"
+url = "https://butler.example.com"
+description = "Search the 3GPP specification PDF archive"
+
+[[apps]]
+name = "SCAS Browser"
+url = "https://scas.example.com"
+description = "Browse SCAS test cases and compare editions"
+
+[[apps]]
+name = "Mirko"
+url = "http://127.0.0.1:8000"
+description = "Track one SA3 meeting"
+
+# --- Jobs ---------------------------------------------------------------
+# `type = "command"` runs one argv. `type = "scas"` rebuilds the SCAS
+# database from the downloader + doc processor. Only `schedule = "daily"`
+# jobs run from `python -m hub daily`; everything else is manual.
+
+[jobs.scas_update]
+description = "Download changed SCAS documents and rebuild the SCAS database"
+type = "scas"
+schedule = "daily"
+downloader = "/opt/3gpp_spec_downloader/spec_downloader.py"
+scas_list = "/opt/3gpp_spec_downloader/scas_list.txt"
+processor = "/opt/scas_doc_processor/zip2database.py"
+# Optional: the copy the SCAS Browser actually serves, for divergence checks.
+viewer_database = "/opt/scas_browser/scas.db"
+timeout = 3600
+
+[jobs.spec_butler_sync]
+description = "Fetch newer versions of archived specifications"
+type = "command"
+schedule = "daily"
+command = ["python3", "/opt/3gpp_spec_butler/scripts/sync_specs.py", "--releases", "i,j,k"]
+timeout = 3600
+
+[jobs.spec_butler_sync.env]
+SPEC_DOWNLOADER = "/opt/3gpp_spec_downloader/spec_downloader.py"
+
+[jobs.stats_refresh]
+description = "Regenerate the SA3 contribution charts"
+type = "command"
+schedule = "manual"
+command = ["python3", "stats.py", "all"]
+cwd = "/opt/3gpp_stats"
+timeout = 3600
+
+# --- Mail ---------------------------------------------------------------
+# One digest per daily run. Leave disabled until an SMTP relay is configured.
+
+[notify]
+enabled = false
+host = "localhost"
+port = 25
+sender = "3gpp-hub@example.com"
+recipients = ["you@example.com"]
+subject_prefix = "[3GPP Hub]"

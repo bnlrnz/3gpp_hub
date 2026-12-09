@@ -1,0 +1,124 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+from hub.config import load
+from hub.jobs import JobBusy, JobRunner
+
+
+def make_config(tmp_path: Path, body: str):
+    path = tmp_path / "config.toml"
+    path.write_text(body)
+    return load(path)
+
+
+def test_command_job_records_success(tmp_path):
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.hello]
+type = "command"
+command = ["{sys.executable}", "-c", "print('hello hub')"]
+""")
+    status = JobRunner(config).run("hello")
+    assert status["status"] == "ok"
+    assert "hello hub" in status["output"]
+    assert status["duration_s"] is not None
+
+
+def test_command_job_records_failure(tmp_path):
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.boom]
+type = "command"
+command = ["{sys.executable}", "-c", "import sys; sys.exit(4)"]
+""")
+    status = JobRunner(config).run("boom")
+    assert status["status"] == "failed"
+    assert "exited with 4" in status["error"]
+
+
+def test_job_busy_when_lock_held(tmp_path):
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.slow]
+type = "command"
+command = ["{sys.executable}", "-c", "import time; time.sleep(5)"]
+""")
+    runner = JobRunner(config)
+    import fcntl
+
+    lock_path = runner.jobs_dir / "slow.lock"
+    with open(lock_path, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(JobBusy):
+            runner.run("slow")
+
+
+def _fake_scas(tmp_path: Path, processor_body: str):
+    downloader = tmp_path / "downloader.py"
+    downloader.write_text("import sys\n")
+    processor = tmp_path / "processor.py"
+    processor.write_text(processor_body)
+    scas_list = tmp_path / "scas_list.txt"
+    scas_list.write_text("33.511\n")
+    return downloader, processor, scas_list
+
+
+VALID_PROCESSOR = """
+import sqlite3
+con = sqlite3.connect("scas.db")
+con.execute("CREATE TABLE IF NOT EXISTS doc(doc_id PRIMARY KEY)")
+con.execute("CREATE TABLE IF NOT EXISTS test(test_id PRIMARY KEY)")
+con.execute("CREATE TABLE IF NOT EXISTS test_to_doc(doc_id, test_id)")
+con.execute("INSERT OR IGNORE INTO doc VALUES('33511-h00')")
+con.commit()
+"""
+
+
+def test_scas_job_builds_database(tmp_path):
+    downloader, processor, scas_list = _fake_scas(tmp_path, VALID_PROCESSOR)
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.scas]
+type = "scas"
+downloader = "{downloader}"
+processor = "{processor}"
+scas_list = "{scas_list}"
+""")
+    status = JobRunner(config).run("scas")
+    assert status["status"] == "ok", status
+    database = tmp_path / "state" / "scas" / "scas.db"
+    assert database.is_file()
+
+
+def test_scas_failure_restores_previous_database(tmp_path):
+    downloader, processor, scas_list = _fake_scas(
+        tmp_path, "import sys\nsys.exit(1)\n"
+    )
+    workdir = tmp_path / "state" / "scas"
+    workdir.mkdir(parents=True)
+    database = workdir / "scas.db"
+    database.write_bytes(b"previous")
+
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.scas]
+type = "scas"
+downloader = "{downloader}"
+processor = "{processor}"
+scas_list = "{scas_list}"
+""")
+    status = JobRunner(config).run("scas")
+    assert status["status"] == "failed"
+    assert database.read_bytes() == b"previous"

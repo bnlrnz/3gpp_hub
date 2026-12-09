@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the 3GPP Hub daily checks
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
