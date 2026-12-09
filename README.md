@@ -85,6 +85,49 @@ result and any SCAS divergence. It is disabled by default.
 - No git submodules or vendoring. Paths in `config.toml` are the integration.
 - No multi-user auth; bind to loopback and put it behind the reverse proxy.
 
+## Nix
+
+The flake provides the package, a development shell, tests and a NixOS module:
+
+```bash
+nix build .#default
+./result/bin/3gpp-hub -c config.toml serve
+nix develop
+nix flake check
+```
+
+```nix
+{
+  inputs.3gpp-hub.url = "github:bnlrnz/3gpp_hub";
+
+  modules = [
+    ../../modules/services/3gpp_hub.nix   # or import the module directly
+    ({ ... }: {
+      services.3gpp-hub = {
+        enable = true;
+        port = 8091;
+        apps = [
+          { name = "Spec Butler"; url = "https://butler.b3lo.de"; }
+          { name = "SCAS Browser"; url = "https://scas.b3lo.de"; }
+        ];
+        jobs.scas_update = {
+          type = "scas";
+          schedule = "daily";
+          downloader = "/opt/3gpp_spec_downloader/spec_downloader.py";
+          scas_list = "/opt/3gpp_spec_downloader/scas_list.txt";
+          processor = "/opt/scas_doc_processor/zip2database.py";
+        };
+      };
+    })
+  ];
+}
+```
+
+The module generates `config.toml` from Nix options, creates the system user
+and state directory, and installs the service plus the daily timer. SMTP
+credentials stay out of the store: set `notify.username` and point
+`environmentFile` at a file containing `HUB_SMTP_PASSWORD=...`.
+
 ## Tests
 
 ```bash

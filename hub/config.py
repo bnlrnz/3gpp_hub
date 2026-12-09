@@ -36,6 +36,8 @@ class Notify:
     enabled: bool = False
     host: str = "localhost"
     port: int = 25
+    starttls: bool = False
+    username: str = ""
     sender: str = "3gpp-hub@localhost"
     recipients: list[str] = field(default_factory=list)
     subject_prefix: str = "[3GPP Hub]"

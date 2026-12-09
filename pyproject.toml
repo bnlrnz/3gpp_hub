@@ -9,6 +9,9 @@ description = "Landing page and scheduled updates for the 3GPP tools"
 requires-python = ">=3.11"
 dependencies = ["Flask>=3.1"]
 
+[project.scripts]
+3gpp-hub = "hub.__main__:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import smtplib
 from email.message import EmailMessage
 
@@ -36,6 +37,13 @@ def send_digest(notify: Notify, body: str, subject: str = "daily update") -> boo
     message["To"] = ", ".join(notify.recipients)
     message.set_content(body)
 
+    username = notify.username or os.environ.get("HUB_SMTP_USERNAME", "")
+    password = os.environ.get("HUB_SMTP_PASSWORD", "")
+
     with smtplib.SMTP(notify.host, notify.port, timeout=30) as smtp:
+        if notify.starttls:
+            smtp.starttls()
+        if username:
+            smtp.login(username, password)
         smtp.send_message(message)
     return True

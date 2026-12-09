@@ -1,68 +1,70 @@
 # Copy to config.toml and adjust paths. `state.dir` is relative to this file.
+# The app URLs below match the current nix-vps deployment (Caddy virtual hosts).
 
 [server]
 host = "127.0.0.1"
-port = 8090
+port = 8091
 
 [state]
 dir = "./state"
 
 [[apps]]
 name = "Spec Butler"
-url = "https://butler.example.com"
+url = "https://butler.b3lo.de"
 description = "Search the 3GPP specification PDF archive"
 
 [[apps]]
 name = "SCAS Browser"
-url = "https://scas.example.com"
+url = "https://scas.b3lo.de"
 description = "Browse SCAS test cases and compare editions"
 
 [[apps]]
-name = "Mirko"
-url = "http://127.0.0.1:8000"
-description = "Track one SA3 meeting"
+name = "SA3 Document Manager"
+url = "https://sa3.b3lo.de"
+description = "Filter meeting documents and build contribution tables"
+
+# Mirko is local-first and not deployed on the VPS. Add it when it is:
+# [[apps]]
+# name = "Mirko"
+# url = "http://127.0.0.1:8000"
+# description = "Track one SA3 meeting"
 
 # --- Jobs ---------------------------------------------------------------
 # `type = "command"` runs one argv. `type = "scas"` rebuilds the SCAS
 # database from the downloader + doc processor. Only `schedule = "daily"`
 # jobs run from `python -m hub daily`; everything else is manual.
 
-[jobs.scas_update]
-description = "Download changed SCAS documents and rebuild the SCAS database"
-type = "scas"
-schedule = "daily"
-downloader = "/opt/3gpp_spec_downloader/spec_downloader.py"
-scas_list = "/opt/3gpp_spec_downloader/scas_list.txt"
-processor = "/opt/scas_doc_processor/zip2database.py"
-# Optional: the copy the SCAS Browser actually serves, for divergence checks.
-viewer_database = "/opt/scas_browser/scas.db"
-timeout = 3600
+# The SCAS job needs spec_downloader.py and zip2database.py on the host.
+# Keep it disabled until those tools are deployed there.
+# [jobs.scas_update]
+# description = "Download changed SCAS documents and rebuild the SCAS database"
+# type = "scas"
+# schedule = "daily"
+# downloader = "/opt/3gpp_spec_downloader/spec_downloader.py"
+# scas_list = "/opt/3gpp_spec_downloader/scas_list.txt"
+# processor = "/opt/scas_doc_processor/zip2database.py"
+# viewer_database = "/var/lib/scas_browser/scas.db"
+# timeout = 3600
 
-[jobs.spec_butler_sync]
-description = "Fetch newer versions of archived specifications"
-type = "command"
-schedule = "daily"
-command = ["python3", "/opt/3gpp_spec_butler/scripts/sync_specs.py", "--releases", "i,j,k"]
-timeout = 3600
-
-[jobs.spec_butler_sync.env]
-SPEC_DOWNLOADER = "/opt/3gpp_spec_downloader/spec_downloader.py"
-
-[jobs.stats_refresh]
-description = "Regenerate the SA3 contribution charts"
-type = "command"
-schedule = "manual"
-command = ["python3", "stats.py", "all"]
-cwd = "/opt/3gpp_stats"
-timeout = 3600
+# The butler already has its own weekly timer in the NixOS module. Use this
+# only if you want the hub to drive an extra metadata refresh.
+# [jobs.spec_butler_metadata]
+# description = "Refresh the specification title catalog"
+# type = "command"
+# schedule = "daily"
+# command = ["/run/current-system/sw/bin/python3", "/opt/3gpp_spec_butler/scripts/update_spec_titles.py", "--all-series"]
+# timeout = 3600
 
 # --- Mail ---------------------------------------------------------------
-# One digest per daily run. Leave disabled until an SMTP relay is configured.
+# One digest per daily run. Credentials are read from HUB_SMTP_USERNAME and
+# HUB_SMTP_PASSWORD so they never land in this file.
 
 [notify]
 enabled = false
 host = "localhost"
-port = 25
-sender = "3gpp-hub@example.com"
-recipients = ["you@example.com"]
+port = 587
+starttls = true
+username = ""
+sender = "3gpp-hub@b3lo.de"
+recipients = ["ben@b3lo.de"]
 subject_prefix = "[3GPP Hub]"
