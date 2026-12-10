@@ -22,14 +22,19 @@ def run_daily(config: Config) -> tuple[list[dict], bool]:
         except JobBusy as error:
             results.append({"name": name, "status": "busy", "error": str(error)})
 
-    body = format_digest(results)
-    send_digest(config.notify, body)
+    changed = any(result.get("new_documents") for result in results)
+    failed = any(result["status"] not in ("ok", "busy") for result in results)
+    notified = False
+    if changed or failed:
+        body = format_digest(results)
+        subject = "new documents" if changed else "daily run failed"
+        notified = send_digest(config.notify, body, subject=subject)
 
     report = {
         "ran_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "results": results,
+        "notified": notified,
     }
     path = config.state_dir / "daily.json"
     path.write_text(json.dumps(report, indent=2))
-    failed = any(result["status"] not in ("ok", "busy") for result in results)
     return results, failed

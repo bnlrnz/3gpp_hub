@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from hub.checks import scas_divergence, sqlite_counts
+from hub.checks import scas_divergence, sqlite_counts, sqlite_doc_ids
 
 
 def make_db(path: Path, docs: int) -> None:
@@ -36,3 +36,10 @@ def test_no_viewer_configured_returns_none(tmp_path):
     a = tmp_path / "a.db"
     make_db(a, 1)
     assert scas_divergence(a, None) is None
+
+
+def test_doc_ids_reads_doc_table(tmp_path):
+    a = tmp_path / "a.db"
+    make_db(a, 2)
+    assert sqlite_doc_ids(a) == {"doc-0", "doc-1"}
+    assert sqlite_doc_ids(tmp_path / "missing.db") is None

@@ -1,4 +1,4 @@
-"""Daily digest mail."""
+"""Change digest mail."""
 
 from __future__ import annotations
 
@@ -19,6 +19,9 @@ def format_digest(results: list[dict]) -> str:
         if result.get("error"):
             line += f"\n  error: {result['error'].splitlines()[0]}"
         lines.append(line)
+        new_documents = result.get("new_documents")
+        if new_documents:
+            lines.append(f"  new document versions: {', '.join(new_documents)}")
         divergence = result.get("divergence")
         if divergence and divergence.get("differ"):
             lines.append(

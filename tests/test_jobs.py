@@ -96,8 +96,40 @@ scas_list = "{scas_list}"
 """)
     status = JobRunner(config).run("scas")
     assert status["status"] == "ok", status
+    assert status["new_documents"] == []
     database = tmp_path / "state" / "scas" / "scas.db"
     assert database.is_file()
+
+
+SECOND_PROCESSOR = """
+import sqlite3
+con = sqlite3.connect("scas.db")
+con.execute("CREATE TABLE IF NOT EXISTS doc(doc_id PRIMARY KEY)")
+con.execute("CREATE TABLE IF NOT EXISTS test(test_id PRIMARY KEY)")
+con.execute("CREATE TABLE IF NOT EXISTS test_to_doc(doc_id, test_id)")
+con.execute("INSERT OR IGNORE INTO doc VALUES('33511-h00')")
+con.execute("INSERT OR IGNORE INTO doc VALUES('33511-k00')")
+con.commit()
+"""
+
+
+def test_scas_job_reports_only_new_documents(tmp_path):
+    downloader, processor, scas_list = _fake_scas(tmp_path, VALID_PROCESSOR)
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.scas]
+type = "scas"
+downloader = "{downloader}"
+processor = "{processor}"
+scas_list = "{scas_list}"
+""")
+    runner = JobRunner(config)
+    assert runner.run("scas")["new_documents"] == []
+    processor.write_text(SECOND_PROCESSOR)
+    assert runner.run("scas")["new_documents"] == ["33511-k00"]
+    assert runner.run("scas")["new_documents"] == []
 
 
 def test_scas_job_accepts_log_written_by_processor(tmp_path):

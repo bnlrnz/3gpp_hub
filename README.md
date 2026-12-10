@@ -18,8 +18,8 @@ Two jobs exist today:
 hub/config.py        TOML config loading
 hub/jobs.py          job runner, SCAS pipeline, status files
 hub/checks.py        canonical vs viewer divergence
-hub/daily.py         daily jobs + digest
-hub/notify.py        SMTP digest
+hub/daily.py         daily jobs + change mail
+hub/notify.py        SMTP change mail
 hub/web.py           landing page and run buttons
 hub/templates/       server-rendered page
 deploy/              systemd units, timer, nginx snippet
@@ -53,8 +53,9 @@ python -m hub -c config.toml status
 
 The landing page lists every configured app, the last result of every job, and
 a **Run** button. Daily jobs are normally driven by
-`deploy/systemd/3gpp-hub-daily.timer`. A daily run sends at most one digest
-mail and writes `state/daily.json`.
+`deploy/systemd/3gpp-hub-daily.timer`. A daily run always writes
+`state/daily.json`, but only sends mail when a job found new document versions or
+failed. Unchanged runs stay silent.
 
 ## SCAS updates
 
@@ -75,8 +76,9 @@ landing page will flag the divergence.
 
 ## Mail
 
-Configure `[notify]` with an SMTP relay. The digest reports each daily job's
-result and any SCAS divergence. It is disabled by default.
+Configure `[notify]` with an SMTP relay. Mail is sent only when a daily run finds
+new document versions (the SCAS database gained doc IDs) or a job failed, so a
+quiet day produces no mail. Disabled by default.
 
 ## Deliberate non-goals
 

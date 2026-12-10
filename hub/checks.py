@@ -28,6 +28,27 @@ def sqlite_counts(path: str | Path | None) -> dict[str, int] | None:
         con.close()
 
 
+def sqlite_doc_ids(path: str | Path | None) -> set[str] | None:
+    """Return the doc IDs in a SCAS database, or None if it cannot be read."""
+    if not path:
+        return None
+    db = Path(path)
+    if not db.is_file():
+        return None
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        tables = {row[0] for row in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        if "doc" not in tables:
+            return None
+        return {row[0] for row in con.execute("SELECT doc_id FROM doc")}
+    except sqlite3.DatabaseError:
+        return None
+    finally:
+        con.close()
+
+
 def scas_divergence(canonical: str | Path | None, viewer: str | Path | None) -> dict | None:
     """Compare the hub's canonical SCAS database with a viewer's copy.
 

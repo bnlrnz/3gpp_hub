@@ -56,8 +56,9 @@ description = "Filter meeting documents and build contribution tables"
 # timeout = 3600
 
 # --- Mail ---------------------------------------------------------------
-# One digest per daily run. Credentials are read from HUB_SMTP_USERNAME and
-# HUB_SMTP_PASSWORD so they never land in this file.
+# Mail is sent only when a daily run finds new document versions or a job
+# fails. Credentials are read from HUB_SMTP_USERNAME and HUB_SMTP_PASSWORD so
+# they never land in this file.
 
 [notify]
 enabled = false

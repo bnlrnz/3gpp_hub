@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .checks import scas_divergence
+from .checks import scas_divergence, sqlite_doc_ids
 from .config import Config, Job
 
 TAIL = 8000
@@ -75,6 +75,9 @@ class JobRunner:
             }
             self._write_status(name, status)
             started = time.monotonic()
+            previous_docs = (
+                sqlite_doc_ids(self.scas_database(job)) if job.type == "scas" else None
+            )
 
             try:
                 if job.type == "scas":
@@ -96,6 +99,12 @@ class JobRunner:
                     output=output,
                 )
                 if job.type == "scas":
+                    current_docs = sqlite_doc_ids(self.scas_database(job)) or set()
+                    status["new_documents"] = (
+                        sorted(current_docs - previous_docs)
+                        if previous_docs is not None
+                        else []
+                    )
                     status["divergence"] = scas_divergence(
                         self.scas_database(job), job.viewer_database
                     )

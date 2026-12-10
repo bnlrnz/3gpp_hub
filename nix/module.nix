@@ -228,7 +228,7 @@ in
     };
 
     notify = {
-      enable = lib.mkEnableOption "a daily mail digest";
+      enable = lib.mkEnableOption "mail on new document versions or failed jobs";
 
       host = lib.mkOption {
         type = lib.types.str;
@@ -268,7 +268,7 @@ in
       recipients = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ ];
-        description = "Digest recipients.";
+        description = "Mail recipients for new-document and failure reports.";
       };
       subjectPrefix = lib.mkOption {
         type = lib.types.str;
