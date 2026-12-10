@@ -68,12 +68,10 @@ class Watchlist:
 @dataclass
 class AnalyticsTool:
     name: str
-    kind: str  # "sa3_stats" or "gpp_stats"
+    kind: str  # "sa3_stats" (3gpp_stats, incl. the merged gpp_stats package)
     repo: Path
     python: str = sys.executable
     data_dir: Path | None = None
-    database: Path | None = None
-    raw: Path | None = None
     output_dir: Path | None = None
     timeout: int = 900
 
@@ -170,7 +168,7 @@ def _load_analytics(base: Path, raw: dict, state_dir: Path) -> Analytics:
         if name in names:
             raise ValueError(f"duplicate analytics tool name {name!r}")
         names.add(name)
-        if kind not in ("sa3_stats", "gpp_stats"):
+        if kind not in ("sa3_stats",):
             raise ValueError(f"analytics tool {name!r}: unknown kind {kind!r}")
         python = item.get("python") or sys.executable
         if "/" in python:
@@ -182,8 +180,6 @@ def _load_analytics(base: Path, raw: dict, state_dir: Path) -> Analytics:
                 repo=_resolve(base, repo),
                 python=python,
                 data_dir=_resolve_optional(base, item.get("data_dir")),
-                database=_resolve_optional(base, item.get("database")),
-                raw=_resolve_optional(base, item.get("raw")),
                 output_dir=_resolve_optional(base, item.get("output_dir")),
                 timeout=int(item.get("timeout", 900)),
             )

@@ -75,7 +75,7 @@ Feature pages:
 - `/actions` — allow-listed operations in the connected tools, with tracked
   status and an audit trail in the change feed.
 - `/analytics` — cached, parameterised chart/animation/data runs from
-  `3gpp_stats` and `3gpp_stats_countries`. See `docs/ANALYTICS.md`.
+  `3gpp_stats` (incl. the merged attendance/country charts). See `docs/ANALYTICS.md`.
 
 ## SCAS updates
 

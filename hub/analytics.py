@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from flask import (
     Blueprint,
@@ -173,11 +173,99 @@ def _artifact_title(name: str) -> str:
     return stem[:1].upper() + stem[1:] if stem else name
 
 
+def _parse_sidecar_header(path: Path) -> dict:
+    """Parse the ``# key: value`` metadata header of a .txt sidecar file.
+
+    statistics tools write plain-text sidecars next to each image/animation:
+    comment lines up to ``# ---``, then the data rows.  Returns ``{}`` for
+    files without such a header.
+    """
+    meta: dict[str, str] = {}
+    try:
+        with Path(path).open(encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if len(meta) > 200 or line.strip() == "# ---":
+                    break
+                if not line.startswith("# "):
+                    break
+                body = line[2:].strip()
+                if ": " in body:
+                    key, value = body.split(": ", 1)
+                elif ":" in body:
+                    key, _, value = body.partition(":")
+                else:
+                    continue
+                meta[key.strip()] = value.strip()
+    except (OSError, UnicodeError):
+        return {}
+    return meta
+
+
+def _pair_sidecars(artifacts: list[dict], meta_by_path: dict) -> list[dict]:
+    """Attach .txt sidecars to their image and drop them as separate artifacts.
+
+    A .txt file in the same directory belongs to an image when its metadata
+    names it via ``image_file`` or when both files share the same stem
+    (``chart.png`` / ``chart.txt``).  The image artifact gains ``sidecar``
+    (for the download link), ``description`` and the header ``meta`` from
+    the sidecar, and ``image_class``/``caption`` are refined from the
+    header's ``chart_class`` when present.  Unpaired files are kept as-is.
+    """
+    images = [item for item in artifacts if item.get("kind") == "image"]
+
+    def parent_of(item: dict) -> str:
+        return PurePosixPath(item.get("path") or item.get("name") or "").parent.as_posix()
+
+    by_name = {(parent_of(item), (item.get("name") or "").lower()): item for item in images}
+    by_stem = {
+        (parent_of(item), Path(item.get("name") or "").stem.lower()): item for item in images
+    }
+
+    kept: list[dict] = []
+    for artifact in artifacts:
+        target = None
+        meta: dict = {}
+        if artifact.get("kind") == "text" and (artifact.get("name") or "").lower().endswith(".txt"):
+            meta = meta_by_path.get(artifact.get("path") or "", {}) or {}
+            parent = parent_of(artifact)
+            image_file = meta.get("image_file")
+            if image_file:
+                target = by_name.get((parent, Path(image_file).name.lower()))
+            if target is None:
+                target = by_stem.get(
+                    (parent, Path(artifact.get("name") or "").stem.lower())
+                )
+        if target is None:
+            kept.append(artifact)
+            continue
+        target["sidecar"] = {
+            "name": artifact.get("name"),
+            "path": artifact.get("path"),
+        }
+        if meta:
+            if meta.get("description"):
+                target["description"] = meta["description"]
+            # "meetings" is a long semicolon list; count/first/last carry the
+            # same information compactly. Cap values to bound manifest size.
+            target["meta"] = {
+                key: value[:500]
+                for key, value in meta.items()
+                if key != "meetings"
+            }
+            if meta.get("chart_class"):
+                class_id, caption = artifact_caption(meta["chart_class"], "image")
+                if caption:
+                    target["image_class"] = class_id
+                    target["caption"] = caption
+    return kept
+
+
 def scan_artifacts(directory: Path) -> list[dict]:
     directory = Path(directory)
     if not directory.is_dir():
         return []
     artifacts = []
+    meta_by_path: dict[str, dict] = {}
     for path in sorted(directory.rglob("*")):
         if not path.is_file():
             continue
@@ -201,7 +289,9 @@ def scan_artifacts(directory: Path) -> list[dict]:
                 "caption": caption,
             }
         )
-    return artifacts
+        if kind == "text" and path.name.lower().endswith(".txt"):
+            meta_by_path[relative.as_posix()] = _parse_sidecar_header(path)
+    return _pair_sidecars(artifacts, meta_by_path)
 
 
 # -- parameter validation --------------------------------------------------
@@ -343,15 +433,6 @@ def build_command(tool, recipe: dict, params: dict, artifacts_dir: Path) -> list
             "--registry",
             str(data_dir / "meetings.toml"),
         ]
-    elif tool.kind == "gpp_stats":
-        argv = [str(tool.python), "-m", "gpp_stats", *recipe["command"]]
-        if tool.database:
-            common += ["--db", str(tool.database)]
-        command = recipe["command"][0] if recipe.get("command") else ""
-        # Only run/fetch/ingest accept --raw; the report and graph parsers
-        # would reject it.  Data-changing recipes are not exposed anyway.
-        if tool.raw and command in ("run", "fetch", "ingest"):
-            common += ["--raw", str(tool.raw)]
     else:
         raise ValueError(f"unknown tool kind {tool.kind!r}")
 
@@ -792,6 +873,13 @@ def _import_tool(config, tool, tool_slug: str) -> int:
         except OSError:
             pass
 
+    meta_by_path = {
+        artifact["path"]: _parse_sidecar_header(destination / artifact["path"])
+        for artifact in artifacts
+        if artifact["kind"] == "text" and artifact["name"].lower().endswith(".txt")
+    }
+    artifacts = _pair_sidecars(artifacts, meta_by_path)
+
     payload = {
         "tool": tool.name,
         "tool_name": tool.name,
@@ -824,7 +912,24 @@ def latest_views(config, limit: int = 8, images_only: bool = True) -> list[dict]
     """Flatten the newest cached artifacts for landing-page tiles."""
     views: list[dict] = []
     for run in _merged_runs(config, limit=max(10, int(limit) * 3)):
-        for artifact in run.get("artifacts") or []:
+        # Pair .txt sidecars with their images (also for manifests cached
+        # before pairing existed), reading headers from the cached files.
+        artifacts = [dict(item) for item in run.get("artifacts") or []]
+        base = (
+            _imported_dir(config, run.get("tool_slug") or "")
+            if run.get("imported")
+            else _runs_dir(config, run.get("tool_slug") or "") / (run.get("id") or "") / "artifacts"
+        )
+        meta_by_path: dict[str, dict] = {}
+        for item in artifacts:
+            if item.get("kind") == "text" and (item.get("name") or "").lower().endswith(".txt"):
+                try:
+                    target = (base / (item.get("path") or "")).resolve()
+                    target.relative_to(base.resolve())
+                except (OSError, ValueError):
+                    continue
+                meta_by_path[item.get("path") or ""] = _parse_sidecar_header(target)
+        for artifact in _pair_sidecars(artifacts, meta_by_path):
             if images_only and artifact.get("kind") != "image":
                 continue
             when = (

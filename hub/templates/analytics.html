@@ -20,9 +20,17 @@
   .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .gallery-toolbar { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; margin-bottom: .75rem; }
   .gallery-toolbar .label { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; margin-bottom: .25rem; }
-  .gallery .tile { padding: 0; text-align: left; cursor: pointer; }
+  .gallery .tile { padding: 0; text-align: left; position: relative; }
   .gallery .tile .thumb .glyph { font-size: 1.4rem; color: var(--muted); letter-spacing: .05em; }
   .gallery .tile .meta { overflow-wrap: anywhere; }
+  .gallery .tile .thumb-button { padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; width: 100%; }
+  .gallery .tile .thumb-button::after { content: ""; position: absolute; inset: 0; }
+  .gallery .tile .data-link { position: absolute; top: .4rem; right: .4rem; z-index: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: .08rem .55rem; font-size: .75rem; text-decoration: none; }
+  .gallery .tile .data-link:hover { border-color: var(--accent); }
+  .preview-settings { margin-top: .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: .6rem .75rem; }
+  .preview-settings dl { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .15rem .9rem; margin: 0; font-size: .82rem; }
+  .preview-settings dt { color: var(--muted); }
+  .preview-settings dd { margin: 0; overflow-wrap: anywhere; }
   .gallery .tile .caption { color: var(--muted); font-size: .78rem; margin-top: .3rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .preview-dialog { width: min(1100px, 94vw); max-height: 92vh; margin: auto; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 1rem 3rem rgba(0, 0, 0, .55); }
   .preview-dialog::backdrop { background: rgba(0, 0, 0, .72); }
@@ -108,11 +116,13 @@
           <button id="preview-close" type="button">Close ✕</button>
         </div>
         <p id="preview-caption" class="preview-caption"></p>
+        <div id="preview-settings" class="preview-settings" hidden></div>
         <div id="preview-body" class="preview-body"></div>
         <div class="preview-foot">
           <button id="preview-prev" type="button">← Previous</button>
           <button id="preview-next" type="button">Next →</button>
           <span class="spacer"></span>
+          <a id="preview-sidecar-download" href="#" download hidden>Download data (.txt)</a>
           <a id="preview-download" href="#" download>Download</a>
         </div>
       </div>

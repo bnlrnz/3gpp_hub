@@ -160,12 +160,5 @@ max_runs = 100
 # python = "/opt/3gpp_stats/.venv/bin/python"
 # timeout = 900
 #
-# [[analytics.tools]]
-# name = "3GPP participation"
-# kind = "gpp_stats"
-# repo = "/opt/3gpp_stats_countries"
-# database = "/opt/3gpp_stats_countries/db/3gpp.sqlite"
-# raw = "/opt/3gpp_stats_countries/cache"
-# output_dir = "/opt/3gpp_stats_countries/out"
-# python = "/opt/3gpp_stats_countries/.venv/bin/python"
-# timeout = 900
+# (3gpp_stats_countries was merged into 3gpp_stats as its gpp_stats
+# package; the country charts come from the `sa3.all` recipe.)

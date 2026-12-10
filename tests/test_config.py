@@ -128,10 +128,9 @@ python = "venv/bin/python"
 timeout = 120
 
 [[analytics.tools]]
-name = "Participation"
-kind = "gpp_stats"
-repo = "/opt/countries"
-database = "/opt/countries/gpp.sqlite"
+name = "Stats mirror"
+kind = "sa3_stats"
+repo = "/opt/stats-mirror"
 """)
     config = load(path)
     assert config.analytics.enabled is True
@@ -142,8 +141,7 @@ database = "/opt/countries/gpp.sqlite"
     assert first.data_dir == (tmp_path / "stats" / "data").resolve()
     assert first.python == str((tmp_path / "venv" / "bin" / "python").resolve())
     assert first.timeout == 120
-    assert second.repo == Path("/opt/countries")
-    assert second.database == Path("/opt/countries/gpp.sqlite")
+    assert second.repo == Path("/opt/stats-mirror")
     assert second.python  # defaults to the running interpreter
 
 
@@ -153,6 +151,21 @@ def test_rejects_unknown_analytics_kind(tmp_path):
 name = "Other"
 kind = "spreadsheet"
 repo = "/opt/other"
+""")
+    try:
+        load(path)
+    except ValueError as error:
+        assert "unknown kind" in str(error)
+    else:
+        raise AssertionError("expected ValueError")
+
+    # The separate 3gpp_stats_countries tool (kind gpp_stats) was merged
+    # into 3gpp_stats and is no longer a valid analytics tool kind.
+    path = write_config(tmp_path, """
+[[analytics.tools]]
+name = "Countries"
+kind = "gpp_stats"
+repo = "/opt/countries"
 """)
     try:
         load(path)
@@ -171,7 +184,7 @@ repo = "/opt/stats"
 
 [[analytics.tools]]
 name = "Stats"
-kind = "gpp_stats"
+kind = "sa3_stats"
 repo = "/opt/other"
 """)
     try:

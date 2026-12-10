@@ -30,8 +30,6 @@ let
       repo = tool.repo;
       python = tool.python;
       data_dir = tool.dataDir;
-      database = tool.database;
-      raw = tool.raw;
       output_dir = tool.outputDir;
       timeout = tool.timeout;
     }
@@ -424,11 +422,8 @@ in
                 description = "Display name, also used as the URL slug.";
               };
               kind = lib.mkOption {
-                type = lib.types.enum [
-                  "sa3_stats"
-                  "gpp_stats"
-                ];
-                description = "Statistics project driving this tool.";
+                type = lib.types.enum [ "sa3_stats" ];
+                description = "Statistics project driving this tool (3gpp_stats, incl. the merged gpp_stats package).";
               };
               repo = lib.mkOption {
                 type = lib.types.str;
@@ -443,16 +438,6 @@ in
                 type = lib.types.nullOr lib.types.str;
                 default = null;
                 description = "Directory containing meeting spreadsheets and meetings.toml.";
-              };
-              database = lib.mkOption {
-                type = lib.types.nullOr lib.types.str;
-                default = null;
-                description = "SQLite database for gpp_stats.";
-              };
-              raw = lib.mkOption {
-                type = lib.types.nullOr lib.types.str;
-                default = null;
-                description = "Raw snapshot directory for gpp_stats.";
               };
               outputDir = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;

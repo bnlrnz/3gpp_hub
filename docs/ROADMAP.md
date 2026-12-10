@@ -29,7 +29,7 @@ Implications:
 - Change mail only when a run finds new SCAS document versions or fails.
 - Health and inventory view over configured apps, jobs and local archives.
 - Change feed with a watchlist over specs and SCAS documents.
-- Cached analytics surface for `3gpp_stats` and `3gpp_stats_countries`,
+- Cached analytics surface for `3gpp_stats` (incl. merged country charts),
   including embedded latest charts and animations.
 - Operator session with CSRF protection around every mutating route.
 - Allow-listed actions of type `job`, `command` and `http`, tracked under

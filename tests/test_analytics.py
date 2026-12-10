@@ -9,7 +9,13 @@ import pytest
 from werkzeug.exceptions import NotFound
 
 from hub import analytics
-from hub.analytics_spec import CHART_KEYS, artifact_caption, get_recipe, public_recipes_for
+from hub.analytics_spec import (
+    ANIMATION_CHART_KEYS,
+    STATIC_CHART_KEYS,
+    artifact_caption,
+    get_recipe,
+    public_recipes_for,
+)
 from hub.config import Analytics, AnalyticsTool, Auth, Config, Notify
 from hub.web import create_app
 
@@ -34,6 +40,21 @@ if opt("--variant") == "unclean":
     raise SystemExit(3)
 
 command = args[0]
+# Mirror upstream validation (gppstats.charts key sets, single is clean-only):
+STATIC_KEYS = {"meetings", "meetings-positive", "spec", "wi", "scas", "delegate", "coop"}
+ANIMATION_KEYS = STATIC_KEYS | {"type"}
+if command == "animate":
+    graph = args[1] if len(args) > 1 else ""
+    if graph not in ANIMATION_KEYS:
+        raise SystemExit(f"invalid graph choice: {graph}")
+elif command == "plot":
+    only = opt("--only", "") or ""
+    unknown = {key for key in only.split(",") if key} - STATIC_KEYS
+    if unknown:
+        raise SystemExit(f"unknown chart(s): {', '.join(sorted(unknown))}")
+elif command == "single" and "--variant" in args:
+    raise SystemExit("unrecognized arguments: --variant")
+
 if command == "animate":
     out = Path(opt("--output", "timeline.gif"))
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -45,6 +66,17 @@ elif command in ("plot", "single", "all"):
     out = Path(opt("--output-dir", "."))
     out.mkdir(parents=True, exist_ok=True)
     (out / "chart.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+    (out / "chart.txt").write_text(
+        "# chart_class: meetings\n"
+        "# kind: static_chart\n"
+        "# description: Total contributions per meeting.\n"
+        "# image_file: chart.png\n"
+        "# variant: clean\n"
+        "# meetings_count: 3\n"
+        "# meetings: A; B; C\n"
+        "# ---\n"
+        "Meeting,Count\nA,1\n"
+    )
     (out / "data.csv").write_text("meeting,count\nSA3#1,10\n")
     (out / "notes.txt").write_text("hello analytics\n")
     nested = out / "nested"
@@ -52,61 +84,6 @@ elif command in ("plot", "single", "all"):
     (nested / "detail.md").write_text("# detail\n")
 else:
     raise SystemExit(f"unknown command {command}")
-print("ok")
-"""
-
-GPP_SCRIPT = r"""
-import sys
-from pathlib import Path
-
-args = sys.argv[1:]
-
-
-def opt(name, default=None):
-    if name in args:
-        return args[args.index(name) + 1]
-    return default
-
-
-def write(path, data):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if isinstance(data, bytes):
-        path.write_bytes(data)
-    else:
-        path.write_text(data)
-
-
-command = args[:2]
-if command == ["report", "table"]:
-    print("country total")
-    print("Germany 10")
-    print("total 10")
-    raise SystemExit(0)
-if command == ["report", "pies"]:
-    write(opt("--out", "pies.png"), b"\x89PNG\r\n\x1a\n")
-    write(opt("--roles-out", "roles.png"), b"\x89PNG\r\n\x1a\n")
-elif command == ["report", "series"]:
-    out = Path(opt("--out-dir", "."))
-    out.mkdir(parents=True, exist_ok=True)
-    for name in ("country_series.csv", "hhi.csv", "newcomers.csv", "f2f_ratio.csv", "org_churn.csv"):
-        write(out / name, "a,b\n1,2\n")
-elif command == ["report", "animate"]:
-    write(opt("--out", "countries.gif"), b"GIF89a")
-elif command == ["report", "timeline"]:
-    write(opt("--out", "timeline.png"), b"\x89PNG\r\n\x1a\n")
-elif command == ["graph", "build"]:
-    out = Path(opt("--out-dir", "."))
-    out.mkdir(parents=True, exist_ok=True)
-    write(out / "person_edges.csv", "person_a,person_b\n1,2\n")
-elif command == ["graph", "report"]:
-    out = Path(opt("--out-dir", "."))
-    out.mkdir(parents=True, exist_ok=True)
-    write(out / "network.png", b"\x89PNG\r\n\x1a\n")
-    write(out / "brokerage.csv", "person,score\n1,0.5\n")
-    write(out / "graph.gexf", "<gexf/>")
-else:
-    raise SystemExit("unknown command: " + " ".join(args))
 print("ok")
 """
 
@@ -126,19 +103,8 @@ def make_config(
 ) -> Config:
     repo = tmp_path / "repo"
     repo.mkdir(exist_ok=True)
-    if kind == "sa3_stats":
-        _write(repo / "stats.py", SA3_SCRIPT)
-        name = name or "SA3 contributions"
-        data_dir = repo
-        database = None
-        raw = None
-    else:
-        _write(repo / "gpp_stats" / "__init__.py", "")
-        _write(repo / "gpp_stats" / "__main__.py", GPP_SCRIPT)
-        name = name or "3GPP participation"
-        data_dir = None
-        database = tmp_path / "gpp.sqlite"
-        raw = tmp_path / "raw"
+    _write(repo / "stats.py", SA3_SCRIPT)
+    name = name or "SA3 contributions"
     state = tmp_path / "state"
     state.mkdir(exist_ok=True)
     tool = AnalyticsTool(
@@ -146,9 +112,7 @@ def make_config(
         kind=kind,
         repo=repo,
         python=sys.executable,
-        data_dir=data_dir,
-        database=database,
-        raw=raw,
+        data_dir=repo,
         output_dir=output_dir,
         timeout=30,
     )
@@ -217,6 +181,7 @@ def test_run_now_creates_manifest_and_artifacts(tmp_path):
     assert command[command.index("--output-dir") + 1] == str(run_dir / "artifacts")
 
     kinds = {artifact["path"]: artifact["kind"] for artifact in manifest["artifacts"]}
+    # chart.txt is a sidecar of chart.png, not a standalone artifact.
     assert kinds == {
         "chart.png": "image",
         "data.csv": "table",
@@ -225,6 +190,13 @@ def test_run_now_creates_manifest_and_artifacts(tmp_path):
     }
     assert all(artifact["size"] > 0 for artifact in manifest["artifacts"])
     assert all(artifact["caption"] for artifact in manifest["artifacts"])
+    chart = next(a for a in manifest["artifacts"] if a["path"] == "chart.png")
+    assert chart["sidecar"] == {"name": "chart.txt", "path": "chart.txt"}
+    assert chart["description"] == "Total contributions per meeting."
+    assert chart["meta"]["variant"] == "clean"
+    assert chart["meta"]["meetings_count"] == "3"
+    assert "meetings" not in chart["meta"]  # long list dropped from the manifest
+    assert chart["image_class"] == "meetings"  # refined from chart_class header
 
     assert analytics.get_run(config, slug, manifest["id"])["id"] == manifest["id"]
     assert analytics.get_run(config, slug, "../escape") is None
@@ -292,6 +264,14 @@ def test_import_existing_copies_newest_files_and_manifest(tmp_path):
     (output / "nested").mkdir(parents=True)
     (output / ".hidden").mkdir()
     (output / "latest.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (output / "latest.txt").write_text(
+        "# chart_class: spec\n"
+        "# description: Contributions per specification.\n"
+        "# image_file: latest.png\n"
+        "# variant: unclean\n"
+        "# ---\n"
+        "Spec,Count\n33.501,4\n"
+    )
     (output / "nested" / "table.csv").write_text("a,b\n1,2\n")
     (output / ".hidden" / "secret.txt").write_text("hidden")
     (output / "old.txt").write_text("old")
@@ -306,6 +286,7 @@ def test_import_existing_copies_newest_files_and_manifest(tmp_path):
 
     imported = Path(config.analytics.cache_dir) / slug / "imported"
     assert (imported / "latest.png").is_file()
+    assert (imported / "latest.txt").is_file()  # sidecar file is kept for download
     assert (imported / "nested" / "table.csv").is_file()
     assert not (imported / ".hidden").exists()
 
@@ -313,7 +294,12 @@ def test_import_existing_copies_newest_files_and_manifest(tmp_path):
     assert manifest["tool_slug"] == slug
     assert manifest["kind"] == "sa3_stats"
     paths = {artifact["path"] for artifact in manifest["artifacts"]}
-    assert paths == {"latest.png", "nested/table.csv", "old.txt"}
+    assert paths == {"latest.png", "nested/table.csv", "old.txt"}  # latest.txt paired
+    latest = next(a for a in manifest["artifacts"] if a["path"] == "latest.png")
+    assert latest["sidecar"] == {"name": "latest.txt", "path": "latest.txt"}
+    assert latest["description"] == "Contributions per specification."
+    assert latest["meta"]["variant"] == "unclean"
+    assert latest["image_class"] == "spec"
     assert all(artifact["mtime"] for artifact in manifest["artifacts"])
     assert {artifact["kind"] for artifact in manifest["artifacts"]} == {"image", "table", "text"}
 
@@ -331,6 +317,7 @@ def test_import_existing_copies_newest_files_and_manifest(tmp_path):
     # A second scan is stable, and stale files are removed.
     assert analytics.import_existing(config, slug) == 3
     (output / "latest.png").unlink()
+    (output / "latest.txt").unlink()
     assert analytics.import_existing(config, slug) == 2
     assert not (imported / "latest.png").exists()
     manifest = json.loads((imported / "manifest.json").read_text())
@@ -408,74 +395,6 @@ def test_build_command_maps_animate_and_plot_flags(tmp_path):
     assert analytics.artifact_kind("run.log") == "text"
     assert analytics.artifact_kind("network.gexf") == "graph"
     assert analytics.artifact_kind("archive.bin") == "other"
-
-
-def test_gpp_output_flags(tmp_path):
-    gpp_dir = tmp_path / "gpp"
-    gpp_dir.mkdir()
-    config = make_config(gpp_dir, kind="gpp_stats")
-    tool = config.analytics.tools[0]
-    out = gpp_dir / "artifacts"
-
-    recipe = get_recipe("gpp.report.pies")
-    params = analytics.validate_params(recipe, {"weighted": True, "version": 2})
-    argv = analytics.build_command(tool, recipe, params, out)
-    assert argv[3:5] == ["report", "pies"]
-    assert argv[argv.index("--out") + 1] == str(out / "pies.png")
-    assert argv[argv.index("--roles-out") + 1] == str(out / "roles.png")
-    assert "--weighted" in argv
-    assert argv[argv.index("--version") + 1] == "2"
-
-    series = get_recipe("gpp.report.series")
-    params = analytics.validate_params(series, {"grain": "month"})
-    argv = analytics.build_command(tool, series, params, out)
-    assert argv[argv.index("--grain") + 1] == "month"
-    assert argv[argv.index("--out-dir") + 1] == str(out)
-
-
-
-    config = make_config(tmp_path, kind="gpp_stats")
-    slug = "3gpp-participation"
-
-    manifest = analytics.run_now(config, slug, "gpp.report.table", {})
-    assert manifest["status"] == "ok", manifest.get("error")
-    run_dir = run_path(config, slug, manifest["id"])
-    table = run_dir / "artifacts" / "table.txt"
-    assert table.read_text().startswith("country total")
-    assert {artifact["path"] for artifact in manifest["artifacts"]} == {"table.txt"}
-
-    command = manifest["command"]
-    assert command[1:5] == ["-m", "gpp_stats", "report", "table"]
-    assert command[command.index("--db") + 1] == str(config.analytics.tools[0].database)
-    assert "--raw" not in command
-
-    report = analytics.run_now(
-        config,
-        slug,
-        "gpp.graph.report",
-        {
-            "min_meetings": 3,
-            "meeting_size": 50,
-            "top": 10,
-            "network_nodes": 50,
-            "gexf_nodes": 60,
-            "org_top": 10,
-        },
-    )
-    assert report["status"] == "ok", report.get("error")
-    kinds = {artifact["path"]: artifact["kind"] for artifact in report["artifacts"]}
-    assert kinds == {
-        "network.png": "image",
-        "brokerage.csv": "table",
-        "graph.gexf": "graph",
-    }
-    command = report["command"]
-    assert command[command.index("--network-nodes") + 1] == "50"
-    assert command[command.index("--gexf-nodes") + 1] == "60"
-    assert command[command.index("--org-top") + 1] == "10"
-    assert command[command.index("--out-dir") + 1] == str(
-        run_path(config, slug, report["id"]) / "artifacts"
-    )
 
 
 def test_meeting_and_file_choices(tmp_path):
@@ -622,14 +541,61 @@ def test_artifact_path_traversal_is_rejected(tmp_path):
 def test_artifact_captions_cover_every_image_class():
     # Every SA3 chart class has a dedicated caption, including its
     # clean/unclean variants and timeline animations.
-    for key in CHART_KEYS:
+    for key in STATIC_CHART_KEYS:
         class_id, caption = artifact_caption(f"{key}.png", "image")
         assert class_id == key, key
         assert caption
         assert artifact_caption(f"{key}_clean.png", "image")[0] == key
+    for key in ANIMATION_CHART_KEYS:
         assert artifact_caption(f"{key}_timeline.gif", "image")[0] == key
 
-    # gpp_stats classes and kind fallbacks.
+    # Recipes must only offer keys the current upstream CLI accepts:
+    # plot rejects unknown --only keys, animate rejects unknown graphs,
+    # and single has no --variant flag (clean only).
+    plot = get_recipe("sa3.plot")
+    plot_charts = next(p for p in plot["params"] if p["name"] == "charts")
+    assert {c["value"] if isinstance(c, dict) else c for c in plot_charts["choices"]} == set(
+        STATIC_CHART_KEYS
+    )
+    animate = get_recipe("sa3.animate")
+    graph = next(p for p in animate["params"] if p["name"] == "graph")
+    assert {c["value"] if isinstance(c, dict) else c for c in graph["choices"]} == set(
+        ANIMATION_CHART_KEYS
+    )
+    single = get_recipe("sa3.single")
+    assert all(p["name"] != "variant" for p in single["params"])
+
+    # Attendance/country + contribution classes (via sa3.all) and fallbacks.
+    from hub.analytics_spec import RECIPES
+
+    assert {recipe["kind"] for recipe in RECIPES} == {"sa3_stats"}
+    assert not any(recipe["id"].startswith("gpp.") for recipe in RECIPES)
+    for chart_class in [
+        "country_pie",
+        "roles_pie",
+        "country_timeline",
+        "animated_pie",
+        "group_bridges_heatmap",
+        "org_lift_heatmap",
+        "country_contributions",
+        "country_leverage",
+        "country_outcomes",
+        "company_outcomes",
+        "contribution_concentration",
+        "host_effect",
+        "company_efficiency",
+        "country_spec_heatmap",
+        "company_spec_heatmap",
+        "country_wi_heatmap",
+        "company_wi_heatmap",
+        "country_cooperation",
+        "company_cooperation",
+        "presence_effect",
+        "single-wi",
+        "single-agenda",
+    ]:
+        class_id, caption = artifact_caption(chart_class, "image")
+        assert caption and class_id != "image", chart_class
     assert artifact_caption("pies.png", "image")[0] == "pies"
     assert artifact_caption("country_series.csv", "table")[0] == "country-series"
     assert artifact_caption("person_edges.csv", "table")[0] == "edges"
@@ -657,15 +623,32 @@ def test_latest_views_captions_old_artifacts(tmp_path):
         artifact.pop("image_class", None)
     artifacts_dir = run_dir / "artifacts"
     (artifacts_dir / "meetings.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (artifacts_dir / "meetings.txt").write_text(
+        "# chart_class: meetings\n"
+        "# description: Volume per meeting (from sidecar).\n"
+        "# image_file: meetings.png\n"
+        "# variant: clean\n"
+        "# ---\n"
+        "Meeting,Count\nSA3#1,3\n"
+    )
     stored["artifacts"].append(
         {"name": "meetings.png", "path": "meetings.png", "kind": "image",
          "size": 8, "title": "Meetings"}
+    )
+    stored["artifacts"].append(
+        {"name": "meetings.txt", "path": "meetings.txt", "kind": "text",
+         "size": 80, "title": "Meetings"}
     )
     (run_dir / "manifest.json").write_text(json.dumps(stored))
     views = analytics.latest_views(config)
     meetings = next(v for v in views if v["artifact"]["path"] == "meetings.png")
     assert meetings["artifact"]["image_class"] == "meetings"
     assert "per meeting" in meetings["artifact"]["caption"]
+    # Sidecar pairing and metadata are derived from the cached files too.
+    assert meetings["artifact"]["sidecar"]["path"] == "meetings.txt"
+    assert meetings["artifact"]["description"] == "Volume per meeting (from sidecar)."
+    assert meetings["artifact"]["meta"]["variant"] == "clean"
+    assert all(v["artifact"]["path"] != "meetings.txt" for v in views)
 
 
 def test_preview_is_a_dialog_with_captions(tmp_path):
@@ -674,6 +657,8 @@ def test_preview_is_a_dialog_with_captions(tmp_path):
     assert '<dialog id="preview-dialog"' in body
     assert 'id="preview-caption"' in body
     assert 'id="preview-prev"' in body and 'id="preview-next"' in body
+    assert 'id="preview-settings"' in body
+    assert 'id="preview-sidecar-download"' in body
     assert "preview-pane" not in body
     payload = json.loads(
         re.search(
@@ -688,6 +673,8 @@ def test_preview_is_a_dialog_with_captions(tmp_path):
     js = Path(analytics.__file__).parent.joinpath("static/analytics.js").read_text()
     assert "scrollIntoView" not in js
     assert "showModal" in js
+    assert "data-link" in js  # sidecar download link on gallery thumbnails
+    assert "sidecarFor" in js
 
 
 def test_disabled_page(tmp_path):

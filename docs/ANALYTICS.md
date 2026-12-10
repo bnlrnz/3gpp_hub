@@ -14,23 +14,18 @@ max_runs = 100
 
 [[analytics.tools]]
 name = "SA3 contributions"
-kind = "sa3_stats"           # 3gpp_stats
+kind = "sa3_stats"           # 3gpp_stats (incl. the merged gpp_stats package)
 repo = "/opt/3gpp_stats"
 data_dir = "/opt/3gpp_stats"
 output_dir = "/opt/3gpp_stats"   # optional: import existing charts at startup
 python = "/opt/3gpp_stats/.venv/bin/python"
 timeout = 900
-
-[[analytics.tools]]
-name = "3GPP participation"
-kind = "gpp_stats"           # 3gpp_stats_countries
-repo = "/opt/3gpp_stats_countries"
-database = "/opt/3gpp_stats_countries/db/3gpp.sqlite"
-raw = "/opt/3gpp_stats_countries/cache"
-output_dir = "/opt/3gpp_stats_countries/out"
-python = "/opt/3gpp_stats_countries/.venv/bin/python"
-timeout = 900
 ```
+
+`3gpp_stats_countries` was merged into `3gpp_stats` (as its `gpp_stats`
+package), so there is a single analytics tool kind. The attendance/country
+charts are produced by the `all` recipe (unless *Skip country charts* is
+set).
 
 ## Cache layout
 
@@ -60,6 +55,14 @@ Artifact kinds are inferred from the extension:
 | graph | gexf | download link |
 | other | everything else | download link |
 
+Plain-text (`.txt`) sidecars written next to an image/animation are not
+listed as separate artifacts. They are paired with their image (by the
+`image_file` metadata field or by file stem) and attached to it: the
+image tile shows a `⤓ .txt` download link, and the preview dialog shows
+the sidecar's `description` plus its generation settings (parsed from
+the `# key: value` header above the `# ---` separator). Standalone
+`.txt` files without a matching image remain regular artifacts.
+
 Runs are capped per tool by `max_runs` (oldest removed first). Imported files
 are refreshed from `output_dir` periodically and only the newest recognised
 artifacts (images, tables, text, GEXF) are copied, so the hub shows the latest
@@ -71,10 +74,10 @@ Recipes are server-side parameter schemas (one per supported CLI subcommand),
 not free-form shell. The UI renders a control per parameter (select, slider,
 checkbox, text, meeting selector) and builds an argv from validated values.
 
-`sa3_stats` exposes `plot`, `animate`, `single` and `all`. `gpp_stats` exposes
-`report pies`, `report series`, `report animate`, `report timeline`,
-`report table`, `graph build` and `graph report`. Data-changing commands
-(`fetch`, `ingest`, `resolve`) are intentionally excluded.
+`sa3_stats` exposes `plot`, `animate`, `single` and `all`. `all` also renders
+the attendance/country charts of the merged `gpp_stats` package (pies/roles,
+country timeline and animation, graph report) unless *Skip country charts*
+is set. Data-changing commands are intentionally excluded.
 
 ## Serving
 

@@ -12,22 +12,32 @@ import re
 import tomllib
 from pathlib import Path
 
-CHART_KEYS = [
+# Mirrors gppstats.charts in 3gpp_stats: static PNG keys for `plot` and the
+# (superset) animation keys for `animate`.  Keys dropped upstream
+# (agenda/status/roaming as global charts, type as a static chart) must not
+# be offered here — the CLI rejects unknown --only keys / graph choices.
+STATIC_CHART_KEYS = [
+    "meetings",
+    "meetings-positive",
+    "spec",
+    "wi",
+    "scas",
+    "delegate",
+    "coop",
+]
+
+ANIMATION_CHART_KEYS = [
     "meetings",
     "meetings-positive",
     "spec",
     "type",
     "wi",
-    "agenda",
     "scas",
-    "status",
-    "roaming",
     "delegate",
     "coop",
 ]
 
-PRESENCE = ["registered", "online", "confirmed", "confirmed_f2f"]
-GRAINS = ["month", "quarter", "year"]
+CHART_KEYS = ANIMATION_CHART_KEYS
 
 # One-line explanations of what each generated picture/table class shows.
 # Keys are normalised file-name stems (see artifact_caption): lower-cased,
@@ -37,50 +47,63 @@ GRAINS = ["month", "quarter", "year"]
 ARTIFACT_CAPTIONS: dict[str, str] = {
     # sa3_stats chart keys (CHART_KEYS above; also used for <key>_timeline.gif).
     "meetings": (
-        "SA3 contributions per meeting over time — how much work each meeting "
-        "produced, so growth, dips and outlier meetings are visible at a glance."
+        "Total contributions from the selected source per SA3 meeting, in "
+        "meeting order — volume per meeting and how it develops over time."
     ),
     "meetings-positive": (
-        "Like the meetings chart, but only for positively disposed items — "
-        "comparing the two shows how much of the discussion actually progressed."
+        "Contributions per SA3 meeting with the positively decided ones "
+        "(approved/agreed/merged/endorsed) overlaid — volume and outcome "
+        "quality per meeting."
     ),
     "spec": (
-        "Contributions grouped by the specification they target — which specs "
-        "attract most SA3 work, and whether effort is spread out or concentrated."
+        "Contributions from the selected source grouped by 3GPP specification "
+        "— which specs they address, and how strongly."
     ),
     "type": (
-        "Contributions grouped by document/input type — the mix of contribution "
-        "kinds arriving at SA3, rather than a single total."
+        "Contributions from the selected source grouped by TDoc type — the "
+        "mix of contribution kinds (e.g. CRs vs. discussion documents)."
     ),
     "wi": (
-        "Contributions grouped by work item — which work items dominate SA3 "
-        "discussion and how concentrated effort is on a few of them."
+        "Contributions from the selected source grouped by related work "
+        "item — which work items the contributions target."
     ),
     "agenda": (
-        "Share of contributions by agenda item (top items kept, the rest "
-        "grouped) — a pie-style view of what SA3 meetings spend their time on."
+        "Pie of all documents grouped by agenda item, showing the largest "
+        "items (top N) with counts and shares — the topic distribution "
+        "across the agenda."
     ),
     "scas": (
-        "The slice of SA3 work touching SCAS (security assurance) topics, "
-        "tracked separately from SA3 contributions overall."
+        "Contributions to SCAS-related work items grouped by contributing "
+        "company/organisation — who contributes to SCAS work, and how much."
     ),
     "status": (
-        "Contributions by current status/disposition — how much is open, "
-        "agreed or otherwise closed: the pipeline health of SA3 items."
+        "Side-by-side TDoc status distributions for SCAS-related "
+        "contributions (BSI vs. Huawei) — how far each side's contributions "
+        "progressed."
     ),
     "roaming": (
-        "Roaming-related contributions — how much SA3 work concerns roaming "
-        "topics compared with everything else."
+        "Contributions mentioning Roaming/PRINS per SA3 meeting — "
+        "roaming-related activity over time."
     ),
     "delegate": (
-        "Contributions by delegate — who (which person/company) contributes "
-        "to SA3, revealing the most active delegates and any concentration."
+        "Contributions per named delegate of the selected source (fixed "
+        "delegate order) — how contributions are distributed across them."
     ),
     "coop": (
-        "Cooperation between delegates/companies — who contributes together, "
-        "showing collaboration links instead of isolated totals."
+        "Co-authored contributions grouped by cooperation partner — who the "
+        "selected source cooperates with, and how much."
     ),
-    # gpp_stats report / graph outputs.
+    # Single-meeting charts (`stats.py single`, clean variant only).
+    "single-wi": (
+        "Contributions from the selected source in a single meeting, "
+        "grouped by related work item — that meeting's work-item focus."
+    ),
+    "single-agenda": (
+        "All documents in a single meeting grouped by agenda item — that "
+        "meeting's topic distribution."
+    ),
+    # Attendance/country outputs, produced by `sa3.all` since the
+    # 3gpp_stats_countries merge (the gpp_stats package lives in 3gpp_stats).
     "pies": (
         "Pie charts of participation share by country — each slice is one "
         "country's share of the total, making dominant countries and the long "
@@ -141,6 +164,124 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
     "edges": (
         "Graph edge list — one row per link between two nodes: the raw "
         "relationships from which the network pictures are drawn."
+    ),
+    # Attendance/country + contribution charts from `sa3.all`
+    # (gpp_stats render layer, post-merge outputs).  Keys are the sidecar
+    # chart_class values and the normalised output file stems.
+    "country-pie": (
+        "Delegate share by country as a pie — the largest contributing "
+        "countries plus the others/unresolved remainder."
+    ),
+    "country-shares": (
+        "Delegate share by country as a pie — the largest contributing "
+        "countries plus the others/unresolved remainder."
+    ),
+    "roles-pie": (
+        "Chair and vice-chair positions by country as paired pies — how "
+        "leadership roles are distributed across countries."
+    ),
+    "role-shares": (
+        "Chair and vice-chair positions by country as paired pies — how "
+        "leadership roles are distributed across countries."
+    ),
+    "country-timeline": (
+        "Attendance over time for the top countries (smoothed) — growth, "
+        "face-to-face peaks and long-term trends per country."
+    ),
+    # Sidecar chart_class "country_timeline" normalises to this key
+    # (the "timeline" token is dropped as a render variant token).
+    "country": (
+        "Attendance over time for the top countries (smoothed) — growth, "
+        "face-to-face peaks and long-term trends per country."
+    ),
+    "country-attendance-f2f": (
+        "Attendance over time for the top countries, face-to-face only "
+        "(smoothed) — in-person presence trends per country."
+    ),
+    "country-attendance-f2f-remote": (
+        "Attendance over time for the top countries, face-to-face plus "
+        "remote (smoothed) — total presence trends per country."
+    ),
+    "animated-pie": (
+        "Animated pie of delegate share by country over successive "
+        "periods — how country shares evolve, with fixed order/colours."
+    ),
+    "country-shares-f2f": (
+        "Animated delegate-share pie by country (face-to-face) over time."
+    ),
+    "country-shares-f2f-remote": (
+        "Animated delegate-share pie by country (face-to-face plus "
+        "remote) over time."
+    ),
+    "group-bridges-heatmap": (
+        "Heatmap of distinct people attending pairs of working groups — "
+        "which groups share delegates, and where overlap is strongest."
+    ),
+    "group-bridges": (
+        "Heatmap of distinct people attending pairs of working groups — "
+        "which groups share delegates, and where overlap is strongest."
+    ),
+    "org-lift-heatmap": (
+        "Heatmap of organisation co-presence lift — which organisations "
+        "attend the same meetings more/less often than chance expects."
+    ),
+    "org-lift": (
+        "Heatmap of organisation co-presence lift — which organisations "
+        "attend the same meetings more/less often than chance expects."
+    ),
+    "country-contributions": (
+        "Clean SA3 contributions by owner country (all sources, "
+        "co-authored docs split 1/n, institutions excluded)."
+    ),
+    "country-leverage": (
+        "Contribution share vs. confirmed face-to-face delegate share by "
+        "country (diagonal = proportional voice) — who punches above "
+        "their attendance weight."
+    ),
+    "country-outcomes": (
+        "Outcome mix (positive/pending/negative) of clean technical "
+        "contributions by country."
+    ),
+    "company-outcomes": (
+        "Outcome mix (positive/pending/negative) of clean technical "
+        "contributions by company."
+    ),
+    "contribution-concentration": (
+        "Per-meeting Herfindahl concentration and top shares of "
+        "contributions (country and company), with attendance "
+        "concentration — how concentrated each meeting's input is."
+    ),
+    "host-effect": (
+        "Share of contributions from the host country per meeting versus "
+        "the non-host baseline — the home-team boost."
+    ),
+    "company-efficiency": (
+        "Clean contributions vs. distinct face-to-face delegates by "
+        "company (bubble = meetings attended)."
+    ),
+    "country-spec-heatmap": (
+        "Row-normalised contribution mix by country and specification."
+    ),
+    "company-spec-heatmap": (
+        "Row-normalised contribution mix by company and specification."
+    ),
+    "country-wi-heatmap": (
+        "Row-normalised contribution mix by country and work item."
+    ),
+    "company-wi-heatmap": (
+        "Row-normalised contribution mix by company and work item."
+    ),
+    "country-cooperation": (
+        "Co-authorship lift heatmap between countries (clean documents) "
+        "— country pairs that co-author more/less than expected."
+    ),
+    "company-cooperation": (
+        "Co-authorship lift heatmap between companies (clean documents) "
+        "— company pairs that co-author more/less than expected."
+    ),
+    "presence-effect": (
+        "Per-meeting contribution volume and country concentration "
+        "versus online participation share."
     ),
 }
 
@@ -271,61 +412,6 @@ def _figsize():
     )
 
 
-def _gpp_report_common(*, presence="confirmed_f2f"):
-    return [
-        _param(
-            "basis",
-            "Basis",
-            type="select",
-            default="owner",
-            choices=["owner", "registration"],
-            flag="--basis",
-        ),
-        _param(
-            "presence",
-            "Presence",
-            type="select",
-            default=presence,
-            choices=list(PRESENCE),
-            flag="--presence",
-        ),
-        _param(
-            "weighted",
-            "Weighted",
-            type="checkbox",
-            default=False,
-            flag="--weighted",
-            help="Weight attendance by meeting size.",
-        ),
-        _param(
-            "version",
-            "Version",
-            type="slider",
-            default=1,
-            min=1,
-            max=5,
-            step=1,
-            flag="--version",
-        ),
-        _param(
-            "start",
-            "Start",
-            default="",
-            flag="--start",
-            max_length=40,
-            help="YYYY-MM-DD; blank for the earliest period.",
-        ),
-        _param(
-            "end",
-            "End",
-            default="",
-            flag="--end",
-            max_length=40,
-            help="YYYY-MM-DD; blank for the latest period.",
-        ),
-    ]
-
-
 RECIPES: list[dict] = [
     {
         "id": "sa3.plot",
@@ -339,8 +425,8 @@ RECIPES: list[dict] = [
                 "charts",
                 "Charts",
                 type="multiselect",
-                default=list(CHART_KEYS),
-                choices=list(CHART_KEYS),
+                default=list(STATIC_CHART_KEYS),
+                choices=list(STATIC_CHART_KEYS),
                 flag="--only",
                 multiple=True,
                 required=True,
@@ -357,7 +443,7 @@ RECIPES: list[dict] = [
                 max=50,
                 step=1,
                 flag="--top",
-                help="For the agenda pie; 0 keeps every item.",
+                help="Kept for CLI compatibility; no longer used by static charts.",
             ),
             _dpi(300, 72, 600, 6),
             _figsize(),
@@ -385,7 +471,7 @@ RECIPES: list[dict] = [
                 "Graph",
                 type="select",
                 default="meetings",
-                choices=list(CHART_KEYS),
+                choices=list(ANIMATION_CHART_KEYS),
                 positional=True,
             ),
             _variant("clean", allow_both=False),
@@ -543,13 +629,22 @@ RECIPES: list[dict] = [
                 default=False,
                 help="Also write <graph>_timeline.csv next to the GIF.",
             ),
+            _param(
+                "data",
+                "Write .txt sidecar",
+                type="checkbox",
+                default=True,
+                flag="--no-data",
+                invert=True,
+                help="Uncheck to pass --no-data (no metadata/data .txt next to the GIF).",
+            ),
         ],
     },
     {
         "id": "sa3.single",
         "kind": "sa3_stats",
         "title": "Single meeting",
-        "description": "Analyse one meeting spreadsheet and render its WI/agenda bar charts.",
+        "description": "Analyse one meeting spreadsheet (clean variant only) and render its WI/agenda bar charts.",
         "command": ["single"],
         "output": {"dir_flag": "--output-dir"},
         "params": [
@@ -562,7 +657,6 @@ RECIPES: list[dict] = [
                 required=True,
                 help="An .xlsx file from the tool's data directory.",
             ),
-            _variant("both"),
             _source(),
             _dpi(300, 72, 600, 6),
         ],
@@ -571,260 +665,26 @@ RECIPES: list[dict] = [
         "id": "sa3.all",
         "kind": "sa3_stats",
         "title": "Everything",
-        "description": "Render every static chart and every timeline GIF in one run.",
-        "warn": "Expensive: renders the full chart set and all animations.",
+        "description": (
+            "Render every static chart, every timeline GIF, and the "
+            "attendance/country and contribution images and animations "
+            "(gpp_stats, now part of 3gpp_stats) in one run."
+        ),
+        "warn": "Expensive: renders the full chart set, all animations and the country charts.",
         "command": ["all"],
         "output": {"dir_flag": "--output-dir"},
-        "params": [],
-    },
-    {
-        "id": "gpp.report.pies",
-        "kind": "gpp_stats",
-        "title": "Country share pies",
-        "description": "Write pies.png and roles.png from the participation database.",
-        "command": ["report", "pies"],
-        "output": {
-            "files": [
-                {"flag": "--out", "name": "pies.png"},
-                {"flag": "--roles-out", "name": "roles.png"},
-            ]
-        },
-        "params": _gpp_report_common(),
-    },
-    {
-        "id": "gpp.report.series",
-        "kind": "gpp_stats",
-        "title": "Country series tables",
-        "description": "Write the five series CSVs (country_series, hhi, newcomers, f2f_ratio, org_churn).",
-        "command": ["report", "series"],
-        "output": {"dir_flag": "--out-dir"},
-        "params": _gpp_report_common()
-        + [
+        "params": [
             _param(
-                "grain",
-                "Grain",
-                type="select",
-                default="quarter",
-                choices=list(GRAINS),
-                flag="--grain",
-            )
-        ],
-    },
-    {
-        "id": "gpp.report.animate",
-        "kind": "gpp_stats",
-        "title": "Country timeline GIF",
-        "description": "Write countries.gif showing the leading countries over time.",
-        "command": ["report", "animate"],
-        "output": {"files": [{"flag": "--out", "name": "countries.gif"}]},
-        "params": _gpp_report_common()
-        + [
-            _param(
-                "grain",
-                "Grain",
-                type="select",
-                default="quarter",
-                choices=list(GRAINS),
-                flag="--grain",
-            ),
-            _param(
-                "top",
-                "Top countries",
-                type="slider",
-                default=13,
-                min=1,
-                max=30,
-                step=1,
-                flag="--top",
-            ),
-            _param(
-                "fps",
-                "FPS",
-                type="slider",
-                default=1.5,
-                min=0.2,
-                max=10,
-                step=0.1,
-                flag="--fps",
-            ),
-        ],
-    },
-    {
-        "id": "gpp.report.timeline",
-        "kind": "gpp_stats",
-        "title": "Attendance timeline",
-        "description": "Write timeline.png with smoothed attendance curves.",
-        "command": ["report", "timeline"],
-        "output": {"files": [{"flag": "--out", "name": "timeline.png"}]},
-        "params": _gpp_report_common(presence="confirmed")
-        + [
-            _param(
-                "grain",
-                "Grain",
-                type="select",
-                default="quarter",
-                choices=list(GRAINS),
-                flag="--grain",
-            ),
-            _param(
-                "top",
-                "Top countries",
-                type="slider",
-                default=6,
-                min=1,
-                max=20,
-                step=1,
-                flag="--top",
-            ),
-            _param(
-                "smooth",
-                "Smoothing window",
-                type="slider",
-                default=4,
-                min=1,
-                max=12,
-                step=1,
-                flag="--smooth",
-                help="Rolling mean in periods; 1 keeps raw values.",
-            ),
-            _param(
-                "min_attendees",
-                "Minimum attendees",
-                type="slider",
-                default=0,
-                min=0,
-                max=1000,
-                step=1,
-                flag="--min-attendees",
-            ),
-            _param(
-                "exclude_remote",
-                "Exclude remote attendance",
+                "skip_countries",
+                "Skip country charts",
                 type="checkbox",
                 default=False,
-                flag="--exclude-remote",
+                flag="--skip-countries",
+                help="Skip the attendance/country (gpp_stats) images and animations.",
             ),
         ],
     },
-    {
-        "id": "gpp.report.table",
-        "kind": "gpp_stats",
-        "title": "Country totals table",
-        "description": "Capture the CLI's country-share table as table.txt.",
-        "command": ["report", "table"],
-        "output": {"stdout": "table.txt"},
-        "params": _gpp_report_common(),
-    },
-    {
-        "id": "gpp.graph.build",
-        "kind": "gpp_stats",
-        "title": "Build graph tables",
-        "description": "Write the person, organisation and mobility graph CSVs.",
-        "command": ["graph", "build"],
-        "output": {"dir_flag": "--out-dir"},
-        "params": [
-            _param(
-                "min_meetings",
-                "Minimum meetings",
-                type="slider",
-                default=5,
-                min=1,
-                max=30,
-                step=1,
-                flag="--min-meetings",
-            ),
-            _param(
-                "meeting_size",
-                "Meeting size cap",
-                type="slider",
-                default=100,
-                min=10,
-                max=1000,
-                step=10,
-                flag="--meeting-size",
-            ),
-            _param(
-                "top",
-                "Top brokers",
-                type="slider",
-                default=20,
-                min=1,
-                max=100,
-                step=1,
-                flag="--top",
-            ),
-        ],
-    },
-    {
-        "id": "gpp.graph.report",
-        "kind": "gpp_stats",
-        "title": "Network report",
-        "description": "Write the network PNGs, CSVs and GEXF report.",
-        "command": ["graph", "report"],
-        "output": {"dir_flag": "--out-dir"},
-        "params": [
-            _param(
-                "min_meetings",
-                "Minimum meetings",
-                type="slider",
-                default=5,
-                min=1,
-                max=30,
-                step=1,
-                flag="--min-meetings",
-            ),
-            _param(
-                "meeting_size",
-                "Meeting size cap",
-                type="slider",
-                default=100,
-                min=10,
-                max=1000,
-                step=10,
-                flag="--meeting-size",
-            ),
-            _param(
-                "top",
-                "Top brokers",
-                type="slider",
-                default=20,
-                min=1,
-                max=100,
-                step=1,
-                flag="--top",
-            ),
-            _param(
-                "network_nodes",
-                "Network nodes",
-                type="slider",
-                default=100,
-                min=10,
-                max=500,
-                step=10,
-                flag="--network-nodes",
-            ),
-            _param(
-                "gexf_nodes",
-                "GEXF nodes",
-                type="slider",
-                default=300,
-                min=10,
-                max=500,
-                step=10,
-                flag="--gexf-nodes",
-            ),
-            _param(
-                "org_top",
-                "Top organisations",
-                type="slider",
-                default=30,
-                min=5,
-                max=100,
-                step=5,
-                flag="--org-top",
-            ),
-        ],
-    },
+
 ]
 
 
@@ -942,10 +802,12 @@ def public_recipes_for(kind: str, tool=None) -> list[dict]:
 
 
 __all__ = [
+    "ANIMATION_CHART_KEYS",
     "ARTIFACT_CAPTIONS",
     "CHART_KEYS",
     "KIND_CAPTIONS",
     "RECIPES",
+    "STATIC_CHART_KEYS",
     "artifact_caption",
     "choice_values",
     "get_recipe",

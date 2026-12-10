@@ -42,7 +42,9 @@
     previewCounter: document.getElementById("preview-counter"),
     previewCaption: document.getElementById("preview-caption"),
     previewBody: document.getElementById("preview-body"),
+    previewSettings: document.getElementById("preview-settings"),
     previewDownload: document.getElementById("preview-download"),
+    previewSidecarDownload: document.getElementById("preview-sidecar-download"),
     previewClose: document.getElementById("preview-close"),
     previewPrev: document.getElementById("preview-prev"),
     previewNext: document.getElementById("preview-next"),
@@ -157,6 +159,62 @@
     if (classes[classId]) return classes[classId];
     if (classId.split("-").includes("edges") && kinds.edges) return kinds.edges;
     return (artifact && kinds[artifact.kind]) || kinds.other || "";
+  }
+
+  function dirAndStem(artifact) {
+    const relative = String((artifact && (artifact.path || artifact.name)) || "");
+    const parts = relative.split("/");
+    const base = parts.pop() || "";
+    return {
+      dir: parts.join("/"),
+      stem: base.replace(/\.[^.]*$/, "").toLowerCase(),
+    };
+  }
+
+  // The .txt sidecar belonging to an image: attached server-side on newer
+  // runs, matched by directory + stem on runs cached before pairing existed.
+  function sidecarFor(run, artifact) {
+    if (!artifact || artifact.kind !== "image") return null;
+    if (artifact.sidecar) {
+      return {
+        name: artifact.sidecar.name,
+        path: artifact.sidecar.path,
+        description: artifact.description || "",
+        meta: artifact.meta || null,
+      };
+    }
+    const { dir, stem } = dirAndStem(artifact);
+    const found = (run.artifacts || []).find((candidate) => {
+      if (candidate.kind !== "text") return false;
+      if (!String(candidate.name || "").toLowerCase().endsWith(".txt")) return false;
+      const other = dirAndStem(candidate);
+      return other.dir === dir && other.stem === stem;
+    });
+    return found ? { name: found.name, path: found.path, description: "", meta: null } : null;
+  }
+
+  function parseSidecarHeader(text) {
+    const meta = {};
+    for (const line of String(text || "").split("\n")) {
+      if (line.trim() === "# ---") break;
+      if (!line.startsWith("# ")) break;
+      const body = line.slice(2).trim();
+      const colon = body.indexOf(":");
+      if (colon <= 0) continue;
+      meta[body.slice(0, colon).trim()] = body.slice(colon + 1).trim();
+    }
+    return meta;
+  }
+
+  function stripSidecarHeader(text) {
+    const value = String(text || "");
+    if (!value.startsWith("# ")) return value;
+    const lines = value.split("\n");
+    const separator = lines.findIndex((line) => line.trim() === "# ---");
+    if (separator >= 0) return lines.slice(separator + 1).join("\n");
+    let index = 0;
+    while (index < lines.length && lines[index].startsWith("# ")) index += 1;
+    return lines.slice(index).join("\n");
   }
 
   // -- controls ----------------------------------------------------------
@@ -458,13 +516,19 @@
 
   function buildTile(run, artifact, index) {
     const url = artifactUrl(run, artifact);
-    const caption = captionFor(artifact);
-    const tile = h("button", {
-      type: "button",
+    const caption = artifact.description || captionFor(artifact);
+    const tile = h("div", {
       class: "tile",
       title: caption ? `${artifact.title}\n${caption}` : artifact.title,
     });
-    const thumb = h("div", { class: "thumb" });
+    // The thumb button stretches over the whole tile (see CSS), so the
+    // tile still opens the preview with one click / tab stop, while the
+    // sidecar download link sits on top of the thumbnail.
+    const thumb = h("button", {
+      type: "button",
+      class: "thumb thumb-button",
+      "aria-label": `Open ${artifact.title || artifact.name}`,
+    });
     if (artifact.kind === "image") {
       thumb.append(h("img", { src: url, alt: artifact.title, loading: "lazy" }));
     } else {
@@ -490,7 +554,19 @@
     ];
     if (caption) bodyChildren.push(h("div", { class: "caption", text: caption }));
     tile.append(thumb, h("div", { class: "body" }, bodyChildren));
-    tile.addEventListener("click", () => openPreview(run, artifact, index, tile));
+    thumb.addEventListener("click", () => openPreview(run, artifact, index, thumb));
+    const sidecar = sidecarFor(run, artifact);
+    if (sidecar) {
+      tile.append(
+        h("a", {
+          class: "data-link",
+          href: artifactUrl(run, sidecar),
+          download: sidecar.name || "data.txt",
+          title: `Download data file ${sidecar.name || ""}`,
+          text: "⤓ .txt",
+        })
+      );
+    }
     return tile;
   }
 
@@ -498,7 +574,26 @@
     const entries = [];
     for (const run of state.allRuns || []) {
       if (state.filters.tool !== "all" && run.tool_slug !== state.filters.tool) continue;
+      // .txt sidecars belong to their image's tile, not to the gallery
+      // (newer runs already exclude them; this covers older cached runs).
+      const imageKeys = new Set(
+        (run.artifacts || [])
+          .filter((artifact) => artifact.kind === "image")
+          .map((artifact) => {
+            const { dir, stem } = dirAndStem(artifact);
+            return `${dir}/${stem}`;
+          })
+      );
       for (const artifact of run.artifacts || []) {
+        if (artifact.kind === "text" && imageKeys.size) {
+          const { dir, stem } = dirAndStem(artifact);
+          if (
+            String(artifact.name || "").toLowerCase().endsWith(".txt") &&
+            imageKeys.has(`${dir}/${stem}`)
+          ) {
+            continue;
+          }
+        }
         if (state.filters.kind !== "all" && artifact.kind !== state.filters.kind) continue;
         entries.push({ run, artifact });
       }
@@ -631,10 +726,64 @@
     if (els.previewDialog && els.previewDialog.open) els.previewDialog.close();
   }
 
+  const SETTINGS_ORDER = [
+    "variant",
+    "source",
+    "meetings_count",
+    "meetings_first",
+    "meetings_last",
+    "chart_type",
+    "mode",
+    "top",
+    "sort",
+    "scale",
+    "items_shown",
+    "items_total",
+    "frames_count",
+    "frame_duration_s",
+    "dpi",
+    "figsize",
+    "title",
+  ];
+
+  function renderSettings(meta) {
+    els.previewSettings.replaceChildren();
+    if (!meta || typeof meta !== "object") {
+      els.previewSettings.hidden = true;
+      return;
+    }
+    const skip = new Set(["description", "image_file", "meetings"]);
+    const keys = Object.keys(meta).filter((key) => !skip.has(key) && meta[key] !== "");
+    keys.sort((a, b) => {
+      const ia = SETTINGS_ORDER.indexOf(a);
+      const ib = SETTINGS_ORDER.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.localeCompare(b);
+    });
+    if (!keys.length) {
+      els.previewSettings.hidden = true;
+      return;
+    }
+    const dl = document.createElement("dl");
+    for (const key of keys) {
+      dl.append(
+        h("dt", { text: key.replace(/_/g, " ") }),
+        h("dd", { text: String(meta[key]) })
+      );
+    }
+    els.previewSettings.append(dl);
+    els.previewSettings.hidden = false;
+  }
+
   function resetPreview() {
     state.previewSeq += 1;
     state.previewIndex = -1;
     els.previewBody.replaceChildren();
+    els.previewSettings.replaceChildren();
+    els.previewSettings.hidden = true;
+    els.previewSidecarDownload.hidden = true;
     els.previewTitle.textContent = "";
     els.previewMeta.textContent = "";
     els.previewCounter.textContent = "";
@@ -664,7 +813,13 @@
       state.previewIndex >= 0 && total > 1
         ? `${state.previewIndex + 1} of ${total} — ←/→ to browse`
         : "";
-    els.previewCaption.textContent = captionFor(artifact);
+    const sidecar = sidecarFor(run, artifact);
+    const sidecarMeta = sidecar && sidecar.meta ? sidecar.meta : null;
+    els.previewCaption.textContent =
+      artifact.description ||
+      (sidecarMeta && sidecarMeta.description) ||
+      captionFor(artifact);
+    renderSettings(sidecarMeta || artifact.meta || null);
     els.previewPrev.disabled = state.previewIndex <= 0;
     els.previewNext.disabled =
       state.previewIndex < 0 || state.previewIndex >= total - 1;
@@ -673,12 +828,36 @@
     els.previewDownload.href = url;
     els.previewDownload.setAttribute("download", artifact.name || "artifact");
     els.previewDownload.textContent = `Download ${artifact.name || "artifact"}`;
+    if (sidecar) {
+      els.previewSidecarDownload.href = artifactUrl(run, sidecar);
+      els.previewSidecarDownload.setAttribute(
+        "download",
+        sidecar.name || "data.txt"
+      );
+      els.previewSidecarDownload.textContent = `Download data ${sidecar.name || "(.txt)"}`;
+      els.previewSidecarDownload.hidden = false;
+    } else {
+      els.previewSidecarDownload.hidden = true;
+    }
 
     const dialog = els.previewDialog;
     if (dialog && !dialog.open) {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
       els.previewClose.focus();
+    }
+
+    // Runs cached before pairing: fetch the sidecar's metadata header now
+    // to fill in the specific description and generation settings.
+    if (sidecar && !sidecarMeta && !artifact.meta) {
+      fetchText(artifactUrl(run, sidecar))
+        .then((text) => {
+          if (seq !== state.previewSeq) return;
+          const meta = parseSidecarHeader(text);
+          if (meta.description) els.previewCaption.textContent = meta.description;
+          renderSettings(meta);
+        })
+        .catch(() => {});
     }
 
     try {
@@ -688,8 +867,12 @@
         const node = buildTable(await fetchText(url), artifact.name);
         if (seq === state.previewSeq) els.previewBody.append(node);
       } else if (artifact.kind === "text") {
-        const text = await fetchText(url);
+        const fetched = await fetchText(url);
         if (seq !== state.previewSeq) return;
+        const header = parseSidecarHeader(fetched);
+        if (header.description) els.previewCaption.textContent = header.description;
+        renderSettings(header);
+        const text = stripSidecarHeader(fetched);
         const firstLine = text.split("\n", 1)[0] || "";
         if (firstLine.includes(",") || firstLine.includes("\t")) {
           const name = firstLine.includes("\t") ? "data.tsv" : "data.csv";

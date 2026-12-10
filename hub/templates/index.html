@@ -61,7 +61,7 @@
       <div class="body">
         <div class="name">{{ view.artifact.title }}</div>
         <div class="meta">{{ view.tool_name }} · {{ view.recipe_title }}</div>
-        {% if view.artifact.caption %}<div class="meta">{{ view.artifact.caption }}</div>{% endif %}
+        {% if view.artifact.description or view.artifact.caption %}<div class="meta">{{ view.artifact.description or view.artifact.caption }}</div>{% endif %}
       </div>
     </a>
     {% endfor %}
