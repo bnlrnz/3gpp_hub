@@ -27,6 +27,13 @@ package), so there is a single analytics tool kind. The attendance/country
 charts are produced by the `all` recipe (unless *Skip country charts* is
 set).
 
+The stats code lives in the public `bnlrnz/3gpp_stats` repo (a flake input
+in the NixOS deployment). Its login-gated portal cache, country DB and
+TDoc-list spreadsheets are data-plane files that never enter git: the
+deployment keeps a writable copy of the checkout, seeds those files once,
+and refreshes the cache from the 3GPP portal with credentials supplied
+via the `GPPSTATS_USER`/`GPPSTATS_PASSWORD` environment (sops/systemd).
+
 ## Cache layout
 
 ```
