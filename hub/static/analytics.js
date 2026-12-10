@@ -16,6 +16,10 @@
     recipeId: null,
     filters: { tool: "all", kind: "all" },
     pollTimer: null,
+    visibleEntries: [],
+    previewIndex: -1,
+    previewSeq: 0,
+    previewTrigger: null,
   };
 
   const els = {
@@ -32,12 +36,16 @@
     empty: document.getElementById("gallery-empty"),
     toolFilters: document.getElementById("tool-filters"),
     kindFilters: document.getElementById("kind-filters"),
-    previewPane: document.getElementById("preview-pane"),
+    previewDialog: document.getElementById("preview-dialog"),
     previewTitle: document.getElementById("preview-title"),
     previewMeta: document.getElementById("preview-meta"),
+    previewCounter: document.getElementById("preview-counter"),
+    previewCaption: document.getElementById("preview-caption"),
     previewBody: document.getElementById("preview-body"),
     previewDownload: document.getElementById("preview-download"),
     previewClose: document.getElementById("preview-close"),
+    previewPrev: document.getElementById("preview-prev"),
+    previewNext: document.getElementById("preview-next"),
   };
 
   const KINDS = ["image", "table", "text", "graph", "other"];
@@ -126,6 +134,29 @@
     const relative = String(artifact.path || artifact.name || "");
     const path = relative.split("/").map(encodeURIComponent).join("/");
     return `/analytics/artifact/${slug}/${runId}/${path}`;
+  }
+
+  // Mirror of artifact_caption() in analytics_spec.py, used for runs cached
+  // before captions were stored in their manifests.
+  const VARIANT_TOKENS = new Set(["clean", "unclean", "timeline", "data"]);
+
+  function normalizeArtifactClass(name) {
+    const base = String(name || "").split("/").pop() || "";
+    const stem = base.replace(/\.[^.]*$/, "").toLowerCase();
+    const tokens = stem.split(/[_-]+/).filter(Boolean);
+    const kept = tokens.filter((token) => !VARIANT_TOKENS.has(token));
+    return (kept.length ? kept : tokens).join("-");
+  }
+
+  function captionFor(artifact) {
+    if (artifact && artifact.caption) return artifact.caption;
+    const captions = state.data.captions || {};
+    const classes = captions.classes || {};
+    const kinds = captions.kinds || {};
+    const classId = normalizeArtifactClass(artifact && (artifact.name || artifact.path));
+    if (classes[classId]) return classes[classId];
+    if (classId.split("-").includes("edges") && kinds.edges) return kinds.edges;
+    return (artifact && kinds[artifact.kind]) || kinds.other || "";
   }
 
   // -- controls ----------------------------------------------------------
@@ -425,9 +456,14 @@
     ]);
   }
 
-  function buildTile(run, artifact) {
+  function buildTile(run, artifact, index) {
     const url = artifactUrl(run, artifact);
-    const tile = h("button", { type: "button", class: "tile", title: artifact.title });
+    const caption = captionFor(artifact);
+    const tile = h("button", {
+      type: "button",
+      class: "tile",
+      title: caption ? `${artifact.title}\n${caption}` : artifact.title,
+    });
     const thumb = h("div", { class: "thumb" });
     if (artifact.kind === "image") {
       thumb.append(h("img", { src: url, alt: artifact.title, loading: "lazy" }));
@@ -447,15 +483,14 @@
       run.imported && artifact.mtime
         ? `source ${formatTime(artifact.mtime)}`
         : formatTime(run.created_at);
-    tile.append(
-      thumb,
-      h("div", { class: "body" }, [
-        h("div", { class: "name", text: artifact.title || artifact.name }),
-        h("div", { class: "meta", text: meta }),
-        h("div", { class: "meta", text: when }),
-      ])
-    );
-    tile.addEventListener("click", () => openPreview(run, artifact));
+    const bodyChildren = [
+      h("div", { class: "name", text: artifact.title || artifact.name }),
+      h("div", { class: "meta", text: meta }),
+      h("div", { class: "meta", text: when }),
+    ];
+    if (caption) bodyChildren.push(h("div", { class: "caption", text: caption }));
+    tile.append(thumb, h("div", { class: "body" }, bodyChildren));
+    tile.addEventListener("click", () => openPreview(run, artifact, index, tile));
     return tile;
   }
 
@@ -470,9 +505,10 @@
     }
     els.gallery.replaceChildren();
     els.empty.hidden = entries.length > 0;
-    for (const entry of entries.slice(0, 200)) {
-      els.gallery.append(buildTile(entry.run, entry.artifact));
-    }
+    state.visibleEntries = entries;
+    entries.slice(0, 200).forEach((entry, index) => {
+      els.gallery.append(buildTile(entry.run, entry.artifact, index));
+    });
   }
 
   async function loadRuns() {
@@ -574,9 +610,46 @@
     return response.text();
   }
 
-  async function openPreview(run, artifact) {
-    const url = artifactUrl(run, artifact);
-    els.previewPane.hidden = false;
+  function entryIndexOf(run, artifact) {
+    return (state.visibleEntries || []).findIndex(
+      (entry) =>
+        entry.run === run &&
+        (entry.artifact === artifact ||
+          (entry.artifact.path || entry.artifact.name) ===
+            (artifact.path || artifact.name))
+    );
+  }
+
+  function stepPreview(delta) {
+    const next = state.previewIndex + delta;
+    if (next < 0 || next >= (state.visibleEntries || []).length) return;
+    const entry = state.visibleEntries[next];
+    openPreview(entry.run, entry.artifact, next, state.previewTrigger);
+  }
+
+  function closePreview() {
+    if (els.previewDialog && els.previewDialog.open) els.previewDialog.close();
+  }
+
+  function resetPreview() {
+    state.previewSeq += 1;
+    state.previewIndex = -1;
+    els.previewBody.replaceChildren();
+    els.previewTitle.textContent = "";
+    els.previewMeta.textContent = "";
+    els.previewCounter.textContent = "";
+    els.previewCaption.textContent = "";
+    const trigger = state.previewTrigger;
+    state.previewTrigger = null;
+    if (trigger && trigger.isConnected) trigger.focus();
+  }
+
+  async function openPreview(run, artifact, index, trigger) {
+    const seq = (state.previewSeq += 1);
+    state.previewTrigger = trigger || state.previewTrigger;
+    state.previewIndex =
+      Number.isInteger(index) && index >= 0 ? index : entryIndexOf(run, artifact);
+
     els.previewTitle.textContent = artifact.title || artifact.name;
     const summary = summarizeParams(run.params);
     const when =
@@ -586,19 +659,37 @@
     els.previewMeta.textContent = [run.tool_name, run.recipe_title, when, summary]
       .filter(Boolean)
       .join(" · ");
+    const total = (state.visibleEntries || []).length;
+    els.previewCounter.textContent =
+      state.previewIndex >= 0 && total > 1
+        ? `${state.previewIndex + 1} of ${total} — ←/→ to browse`
+        : "";
+    els.previewCaption.textContent = captionFor(artifact);
+    els.previewPrev.disabled = state.previewIndex <= 0;
+    els.previewNext.disabled =
+      state.previewIndex < 0 || state.previewIndex >= total - 1;
     els.previewBody.replaceChildren();
+    const url = artifactUrl(run, artifact);
     els.previewDownload.href = url;
     els.previewDownload.setAttribute("download", artifact.name || "artifact");
     els.previewDownload.textContent = `Download ${artifact.name || "artifact"}`;
-    els.previewPane.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+    const dialog = els.previewDialog;
+    if (dialog && !dialog.open) {
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open", "");
+      els.previewClose.focus();
+    }
 
     try {
       if (artifact.kind === "image") {
         els.previewBody.append(h("img", { src: url, alt: artifact.title }));
       } else if (artifact.kind === "table") {
-        els.previewBody.append(buildTable(await fetchText(url), artifact.name));
+        const node = buildTable(await fetchText(url), artifact.name);
+        if (seq === state.previewSeq) els.previewBody.append(node);
       } else if (artifact.kind === "text") {
         const text = await fetchText(url);
+        if (seq !== state.previewSeq) return;
         const firstLine = text.split("\n", 1)[0] || "";
         if (firstLine.includes(",") || firstLine.includes("\t")) {
           const name = firstLine.includes("\t") ? "data.tsv" : "data.csv";
@@ -615,7 +706,11 @@
         );
       }
     } catch (error) {
-      els.previewBody.append(h("p", { class: "warn", text: `Could not load preview: ${error}` }));
+      if (seq === state.previewSeq) {
+        els.previewBody.append(
+          h("p", { class: "warn", text: `Could not load preview: ${error}` })
+        );
+      }
     }
   }
 
@@ -671,9 +766,24 @@
     els.generate.addEventListener("click", generate);
     els.importButton.addEventListener("click", importExisting);
     els.refresh.addEventListener("click", loadRuns);
-    els.previewClose.addEventListener("click", () => {
-      els.previewPane.hidden = true;
-      els.previewBody.replaceChildren();
+    els.previewClose.addEventListener("click", closePreview);
+    els.previewPrev.addEventListener("click", () => stepPreview(-1));
+    els.previewNext.addEventListener("click", () => stepPreview(1));
+    // Native <dialog>: Esc fires "close"; a click on the backdrop (outside
+    // the dialog box) is treated as dismiss too.
+    els.previewDialog.addEventListener("close", resetPreview);
+    els.previewDialog.addEventListener("click", (event) => {
+      const rect = els.previewDialog.getBoundingClientRect();
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom;
+      if (!inside) closePreview();
+    });
+    els.previewDialog.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft") stepPreview(-1);
+      else if (event.key === "ArrowRight") stepPreview(1);
     });
   }
 

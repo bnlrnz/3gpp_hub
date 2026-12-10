@@ -9,7 +9,7 @@ import pytest
 from werkzeug.exceptions import NotFound
 
 from hub import analytics
-from hub.analytics_spec import get_recipe, public_recipes_for
+from hub.analytics_spec import CHART_KEYS, artifact_caption, get_recipe, public_recipes_for
 from hub.config import Analytics, AnalyticsTool, Auth, Config, Notify
 from hub.web import create_app
 
@@ -224,6 +224,7 @@ def test_run_now_creates_manifest_and_artifacts(tmp_path):
         "nested/detail.md": "text",
     }
     assert all(artifact["size"] > 0 for artifact in manifest["artifacts"])
+    assert all(artifact["caption"] for artifact in manifest["artifacts"])
 
     assert analytics.get_run(config, slug, manifest["id"])["id"] == manifest["id"]
     assert analytics.get_run(config, slug, "../escape") is None
@@ -616,6 +617,77 @@ def test_artifact_path_traversal_is_rejected(tmp_path):
             analytics.artifact_response(config, slug, "..", "manifest.json")
         with pytest.raises(NotFound):
             analytics.artifact_response(config, slug, manifest["id"], "/etc/passwd")
+
+
+def test_artifact_captions_cover_every_image_class():
+    # Every SA3 chart class has a dedicated caption, including its
+    # clean/unclean variants and timeline animations.
+    for key in CHART_KEYS:
+        class_id, caption = artifact_caption(f"{key}.png", "image")
+        assert class_id == key, key
+        assert caption
+        assert artifact_caption(f"{key}_clean.png", "image")[0] == key
+        assert artifact_caption(f"{key}_timeline.gif", "image")[0] == key
+
+    # gpp_stats classes and kind fallbacks.
+    assert artifact_caption("pies.png", "image")[0] == "pies"
+    assert artifact_caption("country_series.csv", "table")[0] == "country-series"
+    assert artifact_caption("person_edges.csv", "table")[0] == "edges"
+    assert artifact_caption("something_new.png", "image")[0] == "image"
+    assert artifact_caption("graph.gexf", "graph")[0] == "graph"
+    assert artifact_caption("archive.bin", "other")[0] == "other"
+    for name, kind in [
+        ("pies.png", "image"),
+        ("hhi.csv", "table"),
+        ("notes.txt", "text"),
+        ("mystery.bin", "other"),
+    ]:
+        assert artifact_caption(name, kind)[1]
+
+
+def test_latest_views_captions_old_artifacts(tmp_path):
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    manifest = analytics.run_now(config, slug, "sa3.plot", PLOT_PARAMS)
+    # Simulate a run cached before captions were stored in the manifest.
+    run_dir = run_path(config, slug, manifest["id"])
+    stored = json.loads((run_dir / "manifest.json").read_text())
+    for artifact in stored["artifacts"]:
+        artifact.pop("caption", None)
+        artifact.pop("image_class", None)
+    artifacts_dir = run_dir / "artifacts"
+    (artifacts_dir / "meetings.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    stored["artifacts"].append(
+        {"name": "meetings.png", "path": "meetings.png", "kind": "image",
+         "size": 8, "title": "Meetings"}
+    )
+    (run_dir / "manifest.json").write_text(json.dumps(stored))
+    views = analytics.latest_views(config)
+    meetings = next(v for v in views if v["artifact"]["path"] == "meetings.png")
+    assert meetings["artifact"]["image_class"] == "meetings"
+    assert "per meeting" in meetings["artifact"]["caption"]
+
+
+def test_preview_is_a_dialog_with_captions(tmp_path):
+    config = make_config(tmp_path)
+    body = create_app(config).test_client().get("/analytics").get_data(as_text=True)
+    assert '<dialog id="preview-dialog"' in body
+    assert 'id="preview-caption"' in body
+    assert 'id="preview-prev"' in body and 'id="preview-next"' in body
+    assert "preview-pane" not in body
+    payload = json.loads(
+        re.search(
+            r'<script type="application/json" id="analytics-data">(.*?)</script>',
+            body,
+            re.S,
+        ).group(1)
+    )
+    assert payload["captions"]["classes"]["meetings"]
+    assert payload["captions"]["kinds"]["image"]
+
+    js = Path(analytics.__file__).parent.joinpath("static/analytics.js").read_text()
+    assert "scrollIntoView" not in js
+    assert "showModal" in js
 
 
 def test_disabled_page(tmp_path):

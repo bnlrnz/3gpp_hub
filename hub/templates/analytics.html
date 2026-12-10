@@ -23,10 +23,18 @@
   .gallery .tile { padding: 0; text-align: left; cursor: pointer; }
   .gallery .tile .thumb .glyph { font-size: 1.4rem; color: var(--muted); letter-spacing: .05em; }
   .gallery .tile .meta { overflow-wrap: anywhere; }
-  .preview-pane { padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .gallery .tile .caption { color: var(--muted); font-size: .78rem; margin-top: .3rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .preview-dialog { width: min(1100px, 94vw); max-height: 92vh; margin: auto; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 1rem 3rem rgba(0, 0, 0, .55); }
+  .preview-dialog::backdrop { background: rgba(0, 0, 0, .72); }
+  .preview-inner { display: flex; flex-direction: column; max-height: 92vh; padding: 1rem; }
   .preview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-  .preview-body { margin-top: .75rem; }
+  .preview-counter { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+  .preview-caption { color: var(--muted); margin: .45rem 0 0; max-width: 70ch; }
+  .preview-body { margin-top: .75rem; overflow-y: auto; min-height: 0; }
   .preview-body img { max-width: 100%; height: auto; border-radius: 6px; background: var(--bg); }
+  .preview-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+  .preview-foot .spacer { flex: 1; }
+  .preview-foot button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
   .params { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
   .recipe-note { margin-top: .5rem; }
   .recipe-note .warn-text { color: var(--warn); }
@@ -89,17 +97,26 @@
       <p id="gallery-empty" class="muted" hidden>No cached views yet. Generate one above, or import existing outputs.</p>
     </section>
 
-    <section id="preview-pane" class="preview-pane" hidden>
-      <div class="preview-head">
-        <div>
-          <h3 id="preview-title"></h3>
-          <div id="preview-meta" class="muted"></div>
+    <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-title">
+      <div class="preview-inner">
+        <div class="preview-head">
+          <div>
+            <h3 id="preview-title"></h3>
+            <div id="preview-meta" class="muted"></div>
+            <span id="preview-counter" class="preview-counter"></span>
+          </div>
+          <button id="preview-close" type="button">Close ✕</button>
         </div>
-        <button id="preview-close" type="button">Close</button>
+        <p id="preview-caption" class="preview-caption"></p>
+        <div id="preview-body" class="preview-body"></div>
+        <div class="preview-foot">
+          <button id="preview-prev" type="button">← Previous</button>
+          <button id="preview-next" type="button">Next →</button>
+          <span class="spacer"></span>
+          <a id="preview-download" href="#" download>Download</a>
+        </div>
       </div>
-      <div id="preview-body" class="preview-body"></div>
-      <p><a id="preview-download" href="#" download>Download</a></p>
-    </section>
+    </dialog>
   </div>
 
   <script type="application/json" id="analytics-data">{{ data_json | safe }}</script>

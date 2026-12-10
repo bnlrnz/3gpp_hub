@@ -8,6 +8,7 @@ needs free-form shell input.
 from __future__ import annotations
 
 import copy
+import re
 import tomllib
 from pathlib import Path
 
@@ -27,6 +28,165 @@ CHART_KEYS = [
 
 PRESENCE = ["registered", "online", "confirmed", "confirmed_f2f"]
 GRAINS = ["month", "quarter", "year"]
+
+# One-line explanations of what each generated picture/table class shows.
+# Keys are normalised file-name stems (see artifact_caption): lower-cased,
+# split on "_" / "-", with variant/animation tokens dropped, joined by "-".
+# The browser uses the serialised copy of this map for cached runs that
+# predate captions in their manifests.
+ARTIFACT_CAPTIONS: dict[str, str] = {
+    # sa3_stats chart keys (CHART_KEYS above; also used for <key>_timeline.gif).
+    "meetings": (
+        "SA3 contributions per meeting over time — how much work each meeting "
+        "produced, so growth, dips and outlier meetings are visible at a glance."
+    ),
+    "meetings-positive": (
+        "Like the meetings chart, but only for positively disposed items — "
+        "comparing the two shows how much of the discussion actually progressed."
+    ),
+    "spec": (
+        "Contributions grouped by the specification they target — which specs "
+        "attract most SA3 work, and whether effort is spread out or concentrated."
+    ),
+    "type": (
+        "Contributions grouped by document/input type — the mix of contribution "
+        "kinds arriving at SA3, rather than a single total."
+    ),
+    "wi": (
+        "Contributions grouped by work item — which work items dominate SA3 "
+        "discussion and how concentrated effort is on a few of them."
+    ),
+    "agenda": (
+        "Share of contributions by agenda item (top items kept, the rest "
+        "grouped) — a pie-style view of what SA3 meetings spend their time on."
+    ),
+    "scas": (
+        "The slice of SA3 work touching SCAS (security assurance) topics, "
+        "tracked separately from SA3 contributions overall."
+    ),
+    "status": (
+        "Contributions by current status/disposition — how much is open, "
+        "agreed or otherwise closed: the pipeline health of SA3 items."
+    ),
+    "roaming": (
+        "Roaming-related contributions — how much SA3 work concerns roaming "
+        "topics compared with everything else."
+    ),
+    "delegate": (
+        "Contributions by delegate — who (which person/company) contributes "
+        "to SA3, revealing the most active delegates and any concentration."
+    ),
+    "coop": (
+        "Cooperation between delegates/companies — who contributes together, "
+        "showing collaboration links instead of isolated totals."
+    ),
+    # gpp_stats report / graph outputs.
+    "pies": (
+        "Pie charts of participation share by country — each slice is one "
+        "country's share of the total, making dominant countries and the long "
+        "tail visible."
+    ),
+    "roles": (
+        "Companion to pies.png, split by participant role instead of country — "
+        "so composition by role can be compared with composition by country."
+    ),
+    "countries": (
+        "Animated GIF of the country ranking over time — watch leaders, "
+        "overtakes and new entrants move through successive periods."
+    ),
+    "timeline": (
+        "Attendance over time for the top countries (smoothed) — shows growth, "
+        "face-to-face peaks and long-term trends per country."
+    ),
+    "network": (
+        "Network diagram of who interacts with whom — nodes are participants/"
+        "organisations and edges their shared-meeting links; central, "
+        "well-connected actors stand out."
+    ),
+    "country-series": (
+        "Per-country time-series table — the numbers behind the country "
+        "charts, one row per country and period, for checking or reuse."
+    ),
+    "hhi": (
+        "Herfindahl–Hirschman Index per period — one concentration number: "
+        "high means a few countries dominate, low means participation is spread out."
+    ),
+    "newcomers": (
+        "Newcomer counts per period/country — how many first-time participants "
+        "appear, i.e. fresh blood entering instead of only incumbents."
+    ),
+    "f2f-ratio": (
+        "Face-to-face share of attendance per period/country — tracks the "
+        "return to in-person meetings versus remote participation."
+    ),
+    "org-churn": (
+        "Organisation churn — organisations appearing or disappearing between "
+        "periods, showing the turnover behind stable-looking totals."
+    ),
+    "table": (
+        "Country-totals table printed by the report tool — each country's "
+        "aggregate for the selected basis and presence filter."
+    ),
+    "brokerage": (
+        "Brokerage scores — participants who connect otherwise separate "
+        "groups; a high score marks a bridge between communities, not just a "
+        "frequent attendee."
+    ),
+    "graph": (
+        "Exported network graph (GEXF) for external tools such as Gephi — the "
+        "same links as the network picture, in machine-readable form."
+    ),
+    # Also the fallback for graph-build edge lists whose normalised stem is
+    # e.g. "person-edges" / "org-edges" / "mobility-edges".
+    "edges": (
+        "Graph edge list — one row per link between two nodes: the raw "
+        "relationships from which the network pictures are drawn."
+    ),
+}
+
+# Fallbacks for artifact classes with no dedicated entry above, by kind.
+KIND_CAPTIONS: dict[str, str] = {
+    "image": (
+        "A chart image produced by a statistics run. Open it to inspect the "
+        "axes, legend and values at full size."
+    ),
+    "table": (
+        "Machine-readable rows behind a chart, previewed as a table — use it "
+        "to check the underlying numbers or reuse them elsewhere."
+    ),
+    "text": "Plain-text output or notes accompanying a run.",
+    "graph": (
+        "Network graph data (GEXF) for external graph tools; not previewed inline."
+    ),
+    "other": "A supporting file from a run; download it to inspect its contents.",
+}
+
+# File-name tokens that describe how a chart was rendered, not what it shows:
+# sa3.plot writes e.g. meetings_clean.png beside meetings_unclean.png and
+# sa3.animate writes <chart>_timeline.gif, so they must map to the chart class.
+_VARIANT_TOKENS = {"clean", "unclean", "timeline", "data"}
+
+
+def artifact_caption(name: str, kind: str | None = None) -> tuple[str, str]:
+    """Return ``(image_class, caption)`` for an artifact file name.
+
+    The class is the normalised file stem (``spec_timeline.gif`` -> ``spec``,
+    ``country_series.csv`` -> ``country-series``), falling back to the
+    artifact kind (``image``/``table``/…) when no dedicated caption exists.
+    """
+    stem = Path(str(name or "")).stem.lower()
+    tokens = [token for token in re.split(r"[_-]+", stem) if token]
+    class_tokens = [token for token in tokens if token not in _VARIANT_TOKENS]
+    class_id = "-".join(class_tokens or tokens)
+    if class_id in ARTIFACT_CAPTIONS:
+        return class_id, ARTIFACT_CAPTIONS[class_id]
+    if "edges" in tokens:  # graph-build edge lists (person/org/mobility, ...)
+        return "edges", (
+            "Graph edge list — one row per link between two nodes: the raw "
+            "relationships from which the network pictures are drawn."
+        )
+    fallback = kind or ""
+    return fallback, KIND_CAPTIONS.get(fallback, KIND_CAPTIONS["other"])
 
 
 def _param(
@@ -782,8 +942,11 @@ def public_recipes_for(kind: str, tool=None) -> list[dict]:
 
 
 __all__ = [
+    "ARTIFACT_CAPTIONS",
     "CHART_KEYS",
+    "KIND_CAPTIONS",
     "RECIPES",
+    "artifact_caption",
     "choice_values",
     "get_recipe",
     "meeting_choices",

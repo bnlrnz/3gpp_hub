@@ -32,7 +32,10 @@ from werkzeug.exceptions import NotFound
 
 from . import auth
 from .analytics_spec import (
+    ARTIFACT_CAPTIONS,
+    KIND_CAPTIONS,
     RECIPES,
+    artifact_caption,
     choice_values,
     get_recipe,
     public_recipes_for,
@@ -185,13 +188,17 @@ def scan_artifacts(directory: Path) -> list[dict]:
             size = path.stat().st_size
         except OSError:
             size = 0
+        kind = artifact_kind(path.name)
+        image_class, caption = artifact_caption(path.name, kind)
         artifacts.append(
             {
                 "name": path.name,
                 "path": relative.as_posix(),
-                "kind": artifact_kind(path.name),
+                "kind": kind,
                 "size": size,
                 "title": _artifact_title(path.name),
+                "image_class": image_class,
+                "caption": caption,
             }
         )
     return artifacts
@@ -748,13 +755,17 @@ def _import_tool(config, tool, tool_slug: str) -> int:
         except OSError:
             continue
         keep.add(relative.as_posix())
+        kind = artifact_kind(path.name)
+        image_class, caption = artifact_caption(path.name, kind)
         artifacts.append(
             {
                 "name": path.name,
                 "path": relative.as_posix(),
-                "kind": artifact_kind(path.name),
+                "kind": kind,
                 "size": stat.st_size,
                 "title": _artifact_title(path.name),
+                "image_class": image_class,
+                "caption": caption,
                 "mtime": datetime.fromtimestamp(
                     stat.st_mtime, timezone.utc
                 ).isoformat(timespec="seconds"),
@@ -821,6 +832,15 @@ def latest_views(config, limit: int = 8, images_only: bool = True) -> list[dict]
                 if run.get("imported") and artifact.get("mtime")
                 else run.get("created_at")
             )
+            # Runs cached before captions existed: derive them on the fly.
+            artifact = dict(artifact)
+            if not artifact.get("caption"):
+                image_class, caption = artifact_caption(
+                    artifact.get("name") or artifact.get("path") or "",
+                    artifact.get("kind"),
+                )
+                artifact.setdefault("image_class", image_class)
+                artifact["caption"] = caption
             views.append({**run, "artifact": artifact, "when": when})
     views.sort(key=lambda item: str(item.get("when") or ""), reverse=True)
     return views[: max(0, int(limit))]
@@ -855,7 +875,13 @@ def page():
         }
         for tool, slug in _tools(config)
     ]
-    payload = {"tools": tools, "runs": _merged_runs(config, limit=40)}
+    payload = {
+        "tools": tools,
+        "runs": _merged_runs(config, limit=40),
+        # Lets the browser caption artifacts from runs cached before
+        # captions were stored in their manifests.
+        "captions": {"classes": ARTIFACT_CAPTIONS, "kinds": KIND_CAPTIONS},
+    }
     data_json = json.dumps(payload).replace("</", "<\\/")
     return render_template(
         "analytics.html",
