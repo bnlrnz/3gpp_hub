@@ -4,6 +4,7 @@ from pathlib import Path
 
 from hub.config import load
 from hub.health import collect_inventory
+from hub.web import create_app
 
 
 def make_config(tmp_path: Path, body: str):
@@ -143,6 +144,24 @@ def test_inventory_counts_and_matching(tmp_path):
     assert summary["SCAS docs"] == 3
     assert summary["SCAS tests"] == 2
     assert summary["Warnings"] == 0
+
+
+def test_health_page_renders_non_empty_inventory_lists(tmp_path):
+    config = make_config(tmp_path, inventory_config())
+    make_archive(tmp_path)
+    make_catalog(tmp_path)
+    (tmp_path / "expected.txt").write_text("33.511\n33.999\n")
+    (tmp_path / "scas_expected.txt").write_text("33.511\n33.999\n")
+    state_scas = config.state_dir / "scas"
+    make_scas_db(state_scas / "scas.db")
+    (state_scas / "33999-x00.zip").write_bytes(b"zip")
+
+    response = create_app(config).test_client().get("/health")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "33999-x00.zip" in body
+    assert "33.999" in body
+    assert "random.pdf" in body
 
 
 def test_missing_paths_become_warnings(tmp_path):

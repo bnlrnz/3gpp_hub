@@ -54,7 +54,7 @@
             {% if service.manifest.data.updated_at %}
               <p class="muted">data {{ service.manifest.data.updated_at }}</p>
             {% endif %}
-            {% if service.manifest.data.counts %}
+            {% if service.manifest.data.counts is mapping %}
               <p class="muted">
                 {% for key, value in service.manifest.data.counts.items() %}{{ key }} {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}
               </p>
@@ -162,28 +162,28 @@
     {% if archive.missing_titles.count %}
       <details>
         <summary>{{ archive.missing_titles.count }} archive specs without a catalog title</summary>
-        <p class="muted">{{ archive.missing_titles.items | join(", ") }}{% if archive.missing_titles.count > archive.missing_titles.items | length %} …{% endif %}</p>
+        <p class="muted">{{ archive.missing_titles["items"] | join(", ") }}{% if archive.missing_titles.count > archive.missing_titles["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
 
     {% if archive.expected_count and archive.missing.count %}
       <details>
         <summary>{{ archive.missing.count }} expected specs missing from the archive</summary>
-        <p class="muted">{{ archive.missing.items | join(", ") }}{% if archive.missing.count > archive.missing.items | length %} …{% endif %}</p>
+        <p class="muted">{{ archive.missing["items"] | join(", ") }}{% if archive.missing.count > archive.missing["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
 
     {% if archive.expected_count and archive.unexpected.count %}
       <details>
         <summary>{{ archive.unexpected.count }} archive specs not in the expected list</summary>
-        <p class="muted">{{ archive.unexpected.items | join(", ") }}{% if archive.unexpected.count > archive.unexpected.items | length %} …{% endif %}</p>
+        <p class="muted">{{ archive.unexpected["items"] | join(", ") }}{% if archive.unexpected.count > archive.unexpected["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
 
     {% if archive.parse_failures.count %}
       <details>
         <summary>{{ archive.parse_failures.count }} PDFs with a non-standard filename</summary>
-        <p class="muted">{{ archive.parse_failures.items | join(", ") }}{% if archive.parse_failures.count > archive.parse_failures.items | length %} …{% endif %}</p>
+        <p class="muted">{{ archive.parse_failures["items"] | join(", ") }}{% if archive.parse_failures.count > archive.parse_failures["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
   {% endif %}
@@ -247,21 +247,21 @@
     {% if scas.missing.count %}
       <details>
         <summary>{{ scas.missing.count }} expected specs missing from SCAS</summary>
-        <p class="muted">{{ scas.missing.items | join(", ") }}{% if scas.missing.count > scas.missing.items | length %} …{% endif %}</p>
+        <p class="muted">{{ scas.missing["items"] | join(", ") }}{% if scas.missing.count > scas.missing["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
 
     {% if scas.unexpected.count %}
       <details>
         <summary>{{ scas.unexpected.count }} SCAS specs not in the expected list</summary>
-        <p class="muted">{{ scas.unexpected.items | join(", ") }}{% if scas.unexpected.count > scas.unexpected.items | length %} …{% endif %}</p>
+        <p class="muted">{{ scas.unexpected["items"] | join(", ") }}{% if scas.unexpected.count > scas.unexpected["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
 
     {% if scas.unprocessed_zips.count %}
       <details>
         <summary>{{ scas.unprocessed_zips.count }} ZIP files without a database document</summary>
-        <p class="muted">{{ scas.unprocessed_zips.items | join(", ") }}{% if scas.unprocessed_zips.count > scas.unprocessed_zips.items | length %} …{% endif %}</p>
+        <p class="muted">{{ scas.unprocessed_zips["items"] | join(", ") }}{% if scas.unprocessed_zips.count > scas.unprocessed_zips["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
   {% endif %}
