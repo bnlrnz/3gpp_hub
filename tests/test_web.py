@@ -11,6 +11,9 @@ def make_config(tmp_path: Path):
 [state]
 dir = "state"
 
+[auth]
+operator_token = "test-token"
+
 [[apps]]
 name = "Spec Butler"
 url = "https://butler.example"
@@ -23,6 +26,13 @@ command = ["{sys.executable}", "-c", "print('ok')"]
     return load(path)
 
 
+def login(client):
+    with client.session_transaction() as sess:
+        sess["operator"] = True
+        sess["csrf"] = "test-csrf"
+    return "test-csrf"
+
+
 def test_index_lists_apps_and_jobs(tmp_path):
     app = create_app(make_config(tmp_path))
     client = app.test_client()
@@ -32,11 +42,38 @@ def test_index_lists_apps_and_jobs(tmp_path):
     assert "Spec Butler" in body
     assert "ping" in body
     assert "never run" in body
+    assert "At a glance" in body
+    assert "Recent changes" in body
+    assert "Latest analytics" in body
+
+
+def test_index_shows_watched_change(tmp_path):
+    from hub import feed
+
+    config = make_config(tmp_path)
+    config.watchlist.specs = ["33.511"]
+    feed.record_job_results(
+        config,
+        [{"name": "scas", "status": "ok", "new_documents": ["33511-k00"]}],
+    )
+    app = create_app(config)
+    body = app.test_client().get("/").get_data(as_text=True)
+    assert "New SCAS document 33511-k00" in body
+    assert "watched" in body
 
 
 def test_unknown_job_is_404(tmp_path):
     app = create_app(make_config(tmp_path))
-    assert app.test_client().post("/jobs/nope/run").status_code == 404
+    client = app.test_client()
+    csrf = login(client)
+    assert client.post("/jobs/nope/run", data={"_csrf": csrf}).status_code == 404
+
+
+def test_job_run_requires_operator(tmp_path):
+    app = create_app(make_config(tmp_path))
+    response = app.test_client().post("/jobs/ping/run", data={"_csrf": "x"})
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
 
 
 def test_healthz(tmp_path):
@@ -49,4 +86,12 @@ def test_healthz(tmp_path):
 def test_run_endpoint_starts_job(tmp_path):
     app = create_app(make_config(tmp_path))
     client = app.test_client()
-    assert client.post("/jobs/ping/run").status_code == 302
+    csrf = login(client)
+    assert client.post("/jobs/ping/run", data={"_csrf": csrf}).status_code == 302
+
+
+def test_run_endpoint_requires_csrf(tmp_path):
+    app = create_app(make_config(tmp_path))
+    client = app.test_client()
+    login(client)
+    assert client.post("/jobs/ping/run", data={"_csrf": "wrong"}).status_code == 400

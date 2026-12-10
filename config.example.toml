@@ -11,17 +11,26 @@ dir = "./state"
 [[apps]]
 name = "Spec Butler"
 url = "https://butler.b3lo.de"
+health_url = "https://butler.b3lo.de/healthz"
+status_url = "https://butler.b3lo.de/api/status"
 description = "Search the 3GPP specification PDF archive"
+category = "Specifications"
 
 [[apps]]
 name = "SCAS Browser"
 url = "https://scas.b3lo.de"
+health_url = "https://scas.b3lo.de/healthz"
+status_url = "https://scas.b3lo.de/api/status"
 description = "Browse SCAS test cases and compare editions"
+category = "SCAS"
 
 [[apps]]
 name = "SA3 Document Manager"
 url = "https://sa3.b3lo.de"
+health_url = "https://sa3.b3lo.de/health"
+status_url = "https://sa3.b3lo.de/api/status"
 description = "Filter meeting documents and build contribution tables"
+category = "Meetings"
 
 # Mirko is local-first and not deployed on the VPS. Add it when it is:
 # [[apps]]
@@ -71,3 +80,92 @@ password_file = "/run/secrets/hub_mail_password"
 sender = "hub@b3lo.de"
 recipients = ["ben@b3lo.de"]
 subject_prefix = "[3GPP Hub]"
+
+# --- Health and inventory ------------------------------------------------
+# Paths are relative to this file. All are optional: missing paths are shown
+# as unavailable rather than failing the page.
+
+[inventory]
+spec_archive = "/var/lib/3gpp_spec_butler/static"
+spec_catalog = "/var/lib/3gpp_spec_butler/data/spec_titles.json"
+spec_expected = "/opt/3gpp_spec_downloader/doc_list.txt"
+scas_expected = "/opt/3gpp_spec_downloader/scas_list.txt"
+
+# --- Watchlist -----------------------------------------------------------
+# Empty lists mean "everything". Specs accept 33.128 or 33128; SCAS accepts
+# 33.511 or 33511. Mail is filtered by this list; the change feed still shows
+# every event. Job failures always notify.
+
+[watchlist]
+specs = []
+scas = []
+kinds = []
+
+# --- Auth ---------------------------------------------------------------
+# Read pages stay open. Mutating routes (Run buttons, actions) require the
+# operator token. Prefer HUB_OPERATOR_TOKEN in the environment or a secret
+# file; an empty/unreadable token disables all mutating routes.
+
+[auth]
+operator_token_file = "/run/secrets/hub_operator_token"
+# session_secret_file = "/run/secrets/hub_session_secret"
+cookie_secure = false
+
+# --- Actions ------------------------------------------------------------
+# Allow-listed operations surfaced as buttons. type = "job" runs an existing
+# hub job, "command" runs one argv, "http" calls a REST endpoint. Actions are
+# tracked in state/actions/ and logged in the change feed.
+
+# [actions.scas_update]
+# label = "Rebuild SCAS database"
+# description = "Download changed SCAS documents and rebuild the canonical database"
+# type = "job"
+# job = "scas_update"
+# confirm = true
+# timeout = 3600
+
+# [actions.butler_refresh]
+# label = "Refresh Spec Butler catalog"
+# description = "Regenerate the specification title catalog from 3GPP"
+# type = "command"
+# command = ["/opt/3gpp_spec_butler/.venv/bin/python", "/opt/3gpp_spec_butler/scripts/update_spec_titles.py", "--all-series"]
+# cwd = "/opt/3gpp_spec_butler"
+# timeout = 3600
+
+# [actions.butler_fetch]
+# label = "Fetch spec documents"
+# description = "Ask Spec Butler to fetch specific documents"
+# type = "http"
+# url = "https://butler.b3lo.de/api/fetch"
+# method = "POST"
+# json = { documents = ["33.128", "33.328"] }
+# timeout = 300
+
+# --- Analytics -----------------------------------------------------------
+# The hub runs the statistics CLIs and caches their PNG/GIF/CSV/TXT outputs.
+# Set enabled = true and point each tool at its checkout and interpreter.
+# Existing files in output_dir are imported so the page has data immediately.
+
+[analytics]
+enabled = false
+# cache_dir = "./analytics"    # default: <state>/analytics
+max_runs = 100
+
+# [[analytics.tools]]
+# name = "SA3 contributions"
+# kind = "sa3_stats"
+# repo = "/opt/3gpp_stats"
+# data_dir = "/opt/3gpp_stats"
+# output_dir = "/opt/3gpp_stats"
+# python = "/opt/3gpp_stats/.venv/bin/python"
+# timeout = 900
+#
+# [[analytics.tools]]
+# name = "3GPP participation"
+# kind = "gpp_stats"
+# repo = "/opt/3gpp_stats_countries"
+# database = "/opt/3gpp_stats_countries/db/3gpp.sqlite"
+# raw = "/opt/3gpp_stats_countries/cache"
+# output_dir = "/opt/3gpp_stats_countries/out"
+# python = "/opt/3gpp_stats_countries/.venv/bin/python"
+# timeout = 900

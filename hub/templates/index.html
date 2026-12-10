@@ -1,53 +1,84 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3GPP Hub</title>
-  <style>
-    :root { color-scheme: dark;
-            --bg: #121517; --panel: #1b1f22; --text: #e8ecef; --line: #2c3338;
-            --muted: #9ba3aa; --accent: #79c79b; --accent-soft: #193326;
-            --warn: #f0b36a; --warn-soft: #33240f;
-            --ok: var(--accent); --bad: #f07a72; --run: var(--warn); }
-    * { box-sizing: border-box; }
-    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
-    main { max-width: 1040px; margin: 0 auto; padding: 2rem 1rem 4rem; }
-    h1 { margin: 0 0 .25rem; font-size: 1.6rem; letter-spacing: -.02em; }
-    .sub { color: var(--muted); margin: 0 0 2rem; }
-    h2 { font-size: 1.1rem; margin: 2rem 0 .75rem; }
-    .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .75rem; }
-    .app { display: block; padding: 1rem; border: 1px solid var(--line); border-radius: 8px;
-           background: var(--panel); color: inherit; text-decoration: none; }
-    .app:hover { border-color: var(--accent); }
-    .app strong { display: block; margin-bottom: .2rem; }
-    .app span { color: var(--muted); font-size: .9rem; }
-    table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-    th, td { text-align: left; padding: .6rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-    tr:last-child td { border-bottom: 0; }
-    th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    .badge { font-weight: 600; }
-    .ok { color: var(--ok); } .failed { color: var(--bad); } .running { color: var(--run); }
-    .muted { color: var(--muted); font-size: .9rem; }
-    .warn { color: var(--bad); font-weight: 600; }
-    form { margin: 0; }
-    button { font: inherit; padding: .25rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
-    button:hover { border-color: var(--accent); }
-    pre { margin: .4rem 0 0; padding: .5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: .8rem; overflow-x: auto; max-height: 12rem; }
-    summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
-    footer { margin-top: 3rem; color: var(--muted); font-size: .8rem; }
-  </style>
-</head>
-<body>
-<main>
+{% extends "base.html" %}
+{% block title %}3GPP Hub{% endblock %}
+{% block content %}
   <h1>3GPP Hub</h1>
-  <p class="sub">Landing page and scheduled updates for the 3GPP tools.</p>
+  <p class="sub">Landing page, health, changes and analytics for the 3GPP tools.</p>
+
+  {% set warnings = health.warnings + inventory.warnings %}
+  <h2>At a glance</h2>
+  <div class="stat-grid">
+    {% for item in inventory.summary %}
+    <div class="stat">
+      <span class="value">{{ item.value }}</span>
+      <span class="label">{{ item.label }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% if warnings %}
+  <p class="warn" style="margin-top:.75rem">
+    {{ warnings | length }} warning{% if warnings | length != 1 %}s{% endif %} —
+    <a href="{{ url_for('health.page') }}">open health</a>
+  </p>
+  {% endif %}
+
+  <h2>Recent changes</h2>
+  {% if changes %}
+  <div class="card">
+    {% for event in changes %}
+    <div class="event">
+      <div>
+        <span class="pill {{ event.severity }}">{{ event.severity }}</span>
+        <span class="pill">{{ event.kind }}</span>
+        {% if event.subject %}<span class="pill">{{ event.subject }}</span>{% endif %}
+        {% if event.key in watched_keys %}<span class="pill ok">watched</span>{% endif %}
+      </div>
+      <div>{{ event.title }}</div>
+      <div class="meta">{{ event.created_at }}{% if event.source %} · {{ event.source }}{% endif %}</div>
+      {% if event.detail %}<div class="muted">{{ event.detail }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="muted"><a href="{{ url_for('feed.page') }}">All changes</a> · {{ watched }} of the latest {{ changes | length }} match the watchlist</p>
+  {% else %}
+  <p class="notice">No changes recorded yet. <a href="{{ url_for('feed.page') }}">Open the change feed</a>.</p>
+  {% endif %}
+
+  {% if actions %}
+  <h2>Actions</h2>
+  {% include "_actions.html" %}
+  {% endif %}
+
+  {% if views %}
+  <h2>Latest analytics</h2>
+  <div class="gallery">
+    {% for view in views %}
+    {% set run_id = 'imported' if view.imported else view.id %}
+    <a class="tile" href="{{ url_for('analytics.page') }}">
+      <div class="thumb">
+        <img src="{{ url_for('analytics.artifact', tool_slug=view.tool_slug, run_id=run_id, name=view.artifact.path) }}"
+             alt="{{ view.artifact.title }}" loading="lazy">
+      </div>
+      <div class="body">
+        <div class="name">{{ view.artifact.title }}</div>
+        <div class="meta">{{ view.tool_name }} · {{ view.recipe_title }}</div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  <p class="muted"><a href="{{ url_for('analytics.page') }}">Open analytics</a></p>
+  {% elif analytics_enabled %}
+  <h2>Latest analytics</h2>
+  <p class="notice">No cached views yet. <a href="{{ url_for('analytics.page') }}">Open analytics</a>.</p>
+  {% else %}
+  <h2>Latest analytics</h2>
+  <p class="notice">Analytics is disabled. <a href="{{ url_for('analytics.page') }}">Open analytics</a>.</p>
+  {% endif %}
 
   <h2>Applications</h2>
   {% if apps %}
   <div class="apps">
     {% for app in apps %}
-    <a class="app" href="{{ app.url }}" target="_blank" rel="noopener noreferrer">
+    <a class="app" href="{{ app.url }}" target="_blank" rel="noreferrer">
       <strong>{{ app.name }}</strong>
       <span>{{ app.description }}</span>
     </a>
@@ -94,10 +125,17 @@
           {% endif %}
         </td>
         <td>
+          {% if operator %}
           <form method="post" action="{{ url_for('run_job', name=job.name) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <button type="submit"
               {% if job.status and job.status.status == 'running' %}disabled{% endif %}>Run</button>
           </form>
+          {% elif operators_enabled %}
+          <a href="{{ url_for('auth.login', next=request.path) }}">Log in</a>
+          {% else %}
+          <span class="muted">locked</span>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -108,6 +146,4 @@
   {% endif %}
 
   <footer>State: {{ state_dir }}</footer>
-</main>
-</body>
-</html>
+{% endblock %}

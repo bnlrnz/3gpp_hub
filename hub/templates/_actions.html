@@ -1,0 +1,46 @@
+{% if actions %}
+<div class="grid cols-2">
+  {% for action in actions %}
+  {% set status = action_statuses.get(action.name) %}
+  <div class="card action-card">
+    <div class="action-head">
+      <h3>{{ action.label }}</h3>
+      <span class="pill">{{ action.type }}</span>
+    </div>
+    {% if action.description %}<p class="muted">{{ action.description }}</p>{% endif %}
+    <p>
+      {% if status %}
+        {% if status.status == "running" %}
+          <span class="pill warn">running</span>
+        {% elif status.status == "ok" %}
+          <span class="pill ok">ok</span>
+        {% else %}
+          <span class="pill error">failed</span>
+        {% endif %}
+        <span class="muted">{{ status.finished or status.started }}{% if status.duration_s is not none %} · {{ status.duration_s }}s{% endif %}</span>
+      {% else %}
+        <span class="muted">never run</span>
+      {% endif %}
+    </p>
+    {% if status and status.error %}<div class="muted">{{ status.error.split('\n')[0] }}</div>{% endif %}
+    {% if status and status.output %}
+    <details><summary>output</summary><pre>{{ status.output }}</pre></details>
+    {% endif %}
+    {% if operator %}
+    <form method="post" action="{{ url_for('actions.run', name=action.name) }}"
+          {% if action.confirm %}data-confirm="Run {{ action.label }}?" onsubmit="return confirm(this.dataset.confirm)"{% endif %}>
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button type="submit" class="primary"
+        {% if status and status.status == "running" %}disabled{% endif %}>Run</button>
+    </form>
+    {% elif operators_enabled %}
+    <p class="muted"><a href="{{ url_for('auth.login', next=request.path) }}">Log in to run</a></p>
+    {% else %}
+    <p class="muted">Operator access is not configured.</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="notice">No actions configured. Add <code>[actions.&lt;name&gt;]</code> to the hub config.</p>
+{% endif %}

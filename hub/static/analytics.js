@@ -1,0 +1,685 @@
+(() => {
+  "use strict";
+
+  const dataEl = document.getElementById("analytics-data");
+  if (!dataEl) return;
+
+  const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+  const csrf = csrfMeta ? csrfMeta.content : "";
+  const analyticsRoot = document.getElementById("analytics");
+  const canGenerate = analyticsRoot && analyticsRoot.dataset.canGenerate !== "false";
+
+  const state = {
+    data: { tools: [], runs: [] },
+    allRuns: [],
+    toolSlug: null,
+    recipeId: null,
+    filters: { tool: "all", kind: "all" },
+    pollTimer: null,
+  };
+
+  const els = {
+    toolSelect: document.getElementById("tool-select"),
+    recipeSelect: document.getElementById("recipe-select"),
+    controls: document.getElementById("param-controls"),
+    note: document.getElementById("recipe-note"),
+    generate: document.getElementById("generate-button"),
+    refresh: document.getElementById("refresh-button"),
+    importButton: document.getElementById("import-button"),
+    status: document.getElementById("analytics-status"),
+    error: document.getElementById("analytics-error"),
+    gallery: document.getElementById("gallery"),
+    empty: document.getElementById("gallery-empty"),
+    toolFilters: document.getElementById("tool-filters"),
+    kindFilters: document.getElementById("kind-filters"),
+    previewPane: document.getElementById("preview-pane"),
+    previewTitle: document.getElementById("preview-title"),
+    previewMeta: document.getElementById("preview-meta"),
+    previewBody: document.getElementById("preview-body"),
+    previewDownload: document.getElementById("preview-download"),
+    previewClose: document.getElementById("preview-close"),
+  };
+
+  const KINDS = ["image", "table", "text", "graph", "other"];
+
+  function h(tag, attrs, children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key === "class") node.className = String(value);
+      else if (key === "text") node.textContent = String(value);
+      else if (key === "dataset") Object.assign(node.dataset, value);
+      else if (key.startsWith("on") && typeof value === "function") {
+        node.addEventListener(key.slice(2).toLowerCase(), value);
+      } else {
+        node.setAttribute(key, value === true ? "" : String(value));
+      }
+    }
+    const list = Array.isArray(children) ? children : children === undefined ? [] : [children];
+    for (const child of list) {
+      if (child === null || child === undefined) continue;
+      if (child instanceof Node) node.append(child);
+      else node.append(document.createTextNode(String(child)));
+    }
+    return node;
+  }
+
+  function currentTool() {
+    return (state.data.tools || []).find((tool) => tool.slug === state.toolSlug) || null;
+  }
+
+  function currentRecipe() {
+    const tool = currentTool();
+    if (!tool) return null;
+    return (tool.recipes || []).find((recipe) => recipe.id === state.recipeId) || null;
+  }
+
+  function setStatus(text, kind, detail) {
+    els.status.replaceChildren();
+    const pillKind = kind === "running" ? "warn" : kind;
+    const classes = "pill" + (pillKind ? " " + pillKind : "");
+    els.status.append(h("span", { class: classes, text }));
+    if (detail) els.status.append(h("span", { class: "muted", text: detail }));
+  }
+
+  function showError(message) {
+    els.error.textContent = String(message || "Unknown error");
+    els.error.hidden = false;
+  }
+
+  function hideError() {
+    els.error.textContent = "";
+    els.error.hidden = true;
+  }
+
+  function setBusy(busy) {
+    els.generate.disabled = busy;
+    els.importButton.disabled = busy;
+    els.generate.textContent = busy ? "Generating…" : "Generate";
+  }
+
+  function formatTime(value) {
+    if (!value) return "unknown time";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    return date.toLocaleString();
+  }
+
+  function summarizeParams(params) {
+    if (!params || typeof params !== "object") return "";
+    const parts = [];
+    for (const [key, value] of Object.entries(params)) {
+      if (value === null || value === undefined || value === "") continue;
+      if (Array.isArray(value)) {
+        if (!value.length) continue;
+        parts.push(`${key}=${value.join(",")}`);
+      } else if (value !== false) {
+        parts.push(`${key}=${value}`);
+      }
+    }
+    return parts.join(" · ");
+  }
+
+  function artifactUrl(run, artifact) {
+    const slug = encodeURIComponent(run.tool_slug);
+    const runId = run.imported ? "imported" : encodeURIComponent(run.id);
+    const relative = String(artifact.path || artifact.name || "");
+    const path = relative.split("/").map(encodeURIComponent).join("/");
+    return `/analytics/artifact/${slug}/${runId}/${path}`;
+  }
+
+  // -- controls ----------------------------------------------------------
+
+  function renderTools() {
+    els.toolSelect.replaceChildren();
+    const tools = state.data.tools || [];
+    for (const tool of tools) {
+      els.toolSelect.append(h("option", { value: tool.slug, text: tool.name }));
+    }
+    if (tools.length) {
+      state.toolSlug = tools[0].slug;
+      els.toolSelect.value = state.toolSlug;
+    }
+  }
+
+  function renderRecipeOptions() {
+    const tool = currentTool();
+    els.recipeSelect.replaceChildren();
+    const recipes = tool && Array.isArray(tool.recipes) ? tool.recipes : [];
+    for (const recipe of recipes) {
+      els.recipeSelect.append(h("option", { value: recipe.id, text: recipe.title }));
+    }
+    state.recipeId = recipes.length ? recipes[0].id : null;
+    if (state.recipeId) els.recipeSelect.value = state.recipeId;
+    renderControls();
+  }
+
+  function buildSlider(param) {
+    const field = h("div", { class: "field" }, [
+      h("label", { for: `field-${param.name}`, text: param.label }),
+    ]);
+    const row = h("div", { class: "check" });
+    const nullable = Boolean(param.nullable);
+    let toggle = null;
+    let enabled = true;
+    if (nullable) {
+      enabled = param.default !== null && param.default !== undefined;
+      toggle = h("input", { type: "checkbox", id: `enable-${param.name}`, "data-enable": param.name });
+      toggle.checked = enabled;
+      row.append(toggle, h("span", { text: "set" }));
+    }
+    const fallback = param.min === null || param.min === undefined ? 0 : param.min;
+    const value = param.default === null || param.default === undefined ? fallback : param.default;
+    const range = h("input", {
+      type: "range",
+      id: `field-${param.name}`,
+      "data-param": param.name,
+      min: param.min,
+      max: param.max,
+      step: param.step,
+      value,
+    });
+    range.disabled = !enabled;
+    const output = h("output", { text: String(value) });
+    range.addEventListener("input", () => {
+      output.textContent = range.value;
+    });
+    if (toggle) {
+      toggle.addEventListener("change", () => {
+        range.disabled = !toggle.checked;
+      });
+    }
+    row.append(range, output);
+    field.append(row);
+    if (param.help) field.append(h("div", { class: "hint", text: param.help }));
+    return field;
+  }
+
+  function buildSelect(param) {
+    const field = h("div", { class: "field" }, [
+      h("label", { for: `field-${param.name}`, text: param.label }),
+    ]);
+    const select = h("select", { id: `field-${param.name}`, "data-param": param.name });
+    const choices = param.choices || [];
+    const hasBlank = choices.some((choice) => choice.value === "");
+    if ((param.nullable || param.default === "") && !hasBlank) {
+      select.append(h("option", { value: "", text: "(none)" }));
+    }
+    for (const choice of choices) {
+      select.append(h("option", { value: choice.value, text: choice.label }));
+    }
+    const desired = param.default === null || param.default === undefined ? "" : String(param.default);
+    select.value = desired;
+    if (select.value !== desired) select.selectedIndex = 0;
+    field.append(select);
+    if (param.help) field.append(h("div", { class: "hint", text: param.help }));
+    return field;
+  }
+
+  function buildField(param) {
+    if (param.type === "multiselect") {
+      const field = h("fieldset");
+      field.append(h("legend", { text: param.label }));
+      const checks = h("div", { class: "checks" });
+      const selected = new Set(Array.isArray(param.default) ? param.default : []);
+      for (const choice of param.choices || []) {
+        const checkbox = h("input", {
+          type: "checkbox",
+          name: `param_${param.name}`,
+          value: choice.value,
+          "data-param": param.name,
+        });
+        checkbox.checked = selected.has(choice.value);
+        checks.append(h("label", { class: "check" }, [checkbox, choice.label]));
+      }
+      field.append(checks);
+      if (param.help) field.append(h("div", { class: "hint", text: param.help }));
+      return field;
+    }
+
+    if (param.type === "checkbox") {
+      const checkbox = h("input", {
+        type: "checkbox",
+        id: `field-${param.name}`,
+        "data-param": param.name,
+      });
+      checkbox.checked = Boolean(param.default);
+      const field = h("div", { class: "field" }, [
+        h("label", { class: "check" }, [checkbox, param.label]),
+      ]);
+      if (param.help) field.append(h("div", { class: "hint", text: param.help }));
+      return field;
+    }
+
+    if (param.type === "slider") return buildSlider(param);
+    if (param.type === "select" || param.type === "meeting" || param.type === "file") {
+      return buildSelect(param);
+    }
+
+    const field = h("div", { class: "field" }, [
+      h("label", { for: `field-${param.name}`, text: param.label }),
+    ]);
+    field.append(
+      h("input", {
+        type: "text",
+        id: `field-${param.name}`,
+        "data-param": param.name,
+        value: param.default === null || param.default === undefined ? "" : param.default,
+        placeholder: param.help || "",
+      })
+    );
+    if (param.help) field.append(h("div", { class: "hint", text: param.help }));
+    return field;
+  }
+
+  function renderControls() {
+    els.controls.replaceChildren();
+    els.note.replaceChildren();
+    const recipe = currentRecipe();
+    if (!recipe) return;
+    if (recipe.description) els.note.append(h("div", { text: recipe.description }));
+    if (recipe.warn) els.note.append(h("div", { class: "warn-text", text: recipe.warn }));
+    for (const param of recipe.params) els.controls.append(buildField(param));
+  }
+
+  function collectParams() {
+    const recipe = currentRecipe();
+    const params = {};
+    if (!recipe) return params;
+    for (const param of recipe.params) {
+      const nodes = els.controls.querySelectorAll(`[data-param="${param.name}"]`);
+      if (param.type === "multiselect") {
+        params[param.name] = Array.from(nodes)
+          .filter((node) => node.checked)
+          .map((node) => node.value);
+      } else if (param.type === "checkbox") {
+        params[param.name] = nodes.length ? nodes[0].checked : false;
+      } else if (param.type === "slider" && param.nullable) {
+        const toggle = els.controls.querySelector(`[data-enable="${param.name}"]`);
+        params[param.name] = toggle && !toggle.checked ? "" : nodes[0] ? nodes[0].value : "";
+      } else {
+        params[param.name] = nodes[0] ? nodes[0].value : "";
+      }
+    }
+    return params;
+  }
+
+  // -- generate / poll ---------------------------------------------------
+
+  async function generate() {
+    const tool = currentTool();
+    const recipe = currentRecipe();
+    if (!tool || !recipe) return;
+    hideError();
+    setBusy(true);
+    setStatus(`Starting ${recipe.title}…`, "running");
+
+    const params = collectParams();
+    const body = new URLSearchParams();
+    body.set("tool", tool.slug);
+    body.set("recipe", recipe.id);
+    for (const param of recipe.params) {
+      const key = `param_${param.name}`;
+      const value = params[param.name];
+      if (param.type === "multiselect") {
+        const items = Array.isArray(value) ? value : [];
+        if (!items.length) body.append(key, "");
+        for (const item of items) body.append(key, item);
+      } else if (param.type === "checkbox") {
+        body.set(key, value ? "true" : "false");
+      } else {
+        body.set(key, value === null || value === undefined ? "" : String(value));
+      }
+    }
+
+    try {
+      const response = await fetch("/analytics/generate", {
+        method: "POST",
+        body,
+        headers: { Accept: "application/json", "X-CSRF-Token": csrf },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showError(payload.error || `Generation failed (HTTP ${response.status}).`);
+        setStatus("Request rejected", "error");
+        setBusy(false);
+        return;
+      }
+      setStatus(`Running ${recipe.title}`, "running", payload.run && payload.run.id);
+      pollRun(payload.run);
+    } catch (error) {
+      showError(`Could not start the run: ${error}`);
+      setStatus("Request failed", "error");
+      setBusy(false);
+    }
+  }
+
+  async function pollRun(run) {
+    clearTimeout(state.pollTimer);
+    if (!run || !run.id) {
+      showError("The server did not return a run identifier.");
+      setStatus("Request failed", "error");
+      setBusy(false);
+      return;
+    }
+    const url = `/analytics/status/${encodeURIComponent(run.tool_slug)}/${encodeURIComponent(run.id)}`;
+    let manifest;
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      manifest = await response.json();
+    } catch (error) {
+      showError(`Could not read run status: ${error}`);
+      setStatus("Status check failed", "error");
+      setBusy(false);
+      return;
+    }
+
+    if (manifest.status === "running") {
+      setStatus(`Running ${manifest.recipe_title || run.recipe_title}`, "running", manifest.id);
+      state.pollTimer = setTimeout(() => pollRun(run), 1000);
+      return;
+    }
+
+    setBusy(false);
+    if (manifest.status === "ok") {
+      const count = (manifest.artifacts || []).length;
+      setStatus("Finished", "ok", `${manifest.duration_s ?? "?"}s · ${count} artifact(s)`);
+    } else {
+      setStatus("Failed", "error", `${manifest.duration_s ?? "?"}s`);
+      showError(manifest.error || "The command failed.");
+    }
+    await loadRuns();
+  }
+
+  // -- gallery -----------------------------------------------------------
+
+  function renderChips(container, key, choices) {
+    container.replaceChildren();
+    for (const choice of choices) {
+      const active = state.filters[key] === choice.value;
+      const button = h("button", {
+        type: "button",
+        class: `chip${active ? " active" : ""}`,
+        text: choice.label,
+        "aria-pressed": active ? "true" : "false",
+      });
+      button.addEventListener("click", () => {
+        state.filters[key] = choice.value;
+        renderFilters();
+        renderGallery();
+      });
+      container.append(button);
+    }
+  }
+
+  function renderFilters() {
+    const tools = (state.data.tools || []).map((tool) => ({ value: tool.slug, label: tool.name }));
+    renderChips(els.toolFilters, "tool", [{ value: "all", label: "All tools" }, ...tools]);
+    renderChips(els.kindFilters, "kind", [
+      { value: "all", label: "All kinds" },
+      ...KINDS.map((kind) => ({ value: kind, label: kind })),
+    ]);
+  }
+
+  function buildTile(run, artifact) {
+    const url = artifactUrl(run, artifact);
+    const tile = h("button", { type: "button", class: "tile", title: artifact.title });
+    const thumb = h("div", { class: "thumb" });
+    if (artifact.kind === "image") {
+      thumb.append(h("img", { src: url, alt: artifact.title, loading: "lazy" }));
+    } else {
+      const glyph =
+        artifact.kind === "table"
+          ? "▤"
+          : artifact.kind === "text"
+            ? "TXT"
+            : artifact.kind === "graph"
+              ? "GEXF"
+              : "FILE";
+      thumb.append(h("span", { class: "glyph", text: glyph }));
+    }
+    const meta = `${run.tool_name} · ${run.recipe_title}`;
+    const when =
+      run.imported && artifact.mtime
+        ? `source ${formatTime(artifact.mtime)}`
+        : formatTime(run.created_at);
+    tile.append(
+      thumb,
+      h("div", { class: "body" }, [
+        h("div", { class: "name", text: artifact.title || artifact.name }),
+        h("div", { class: "meta", text: meta }),
+        h("div", { class: "meta", text: when }),
+      ])
+    );
+    tile.addEventListener("click", () => openPreview(run, artifact));
+    return tile;
+  }
+
+  function renderGallery() {
+    const entries = [];
+    for (const run of state.allRuns || []) {
+      if (state.filters.tool !== "all" && run.tool_slug !== state.filters.tool) continue;
+      for (const artifact of run.artifacts || []) {
+        if (state.filters.kind !== "all" && artifact.kind !== state.filters.kind) continue;
+        entries.push({ run, artifact });
+      }
+    }
+    els.gallery.replaceChildren();
+    els.empty.hidden = entries.length > 0;
+    for (const entry of entries.slice(0, 200)) {
+      els.gallery.append(buildTile(entry.run, entry.artifact));
+    }
+  }
+
+  async function loadRuns() {
+    try {
+      const response = await fetch("/analytics/runs?limit=200", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      state.allRuns = Array.isArray(payload) ? payload : [];
+    } catch (error) {
+      showError(`Could not load cached runs: ${error}`);
+      return;
+    }
+    renderFilters();
+    renderGallery();
+  }
+
+  // -- preview -----------------------------------------------------------
+
+  function parseDelimited(text, delimiter) {
+    const rows = [];
+    let row = [];
+    let field = "";
+    let quoted = false;
+    for (let index = 0; index < text.length; index += 1) {
+      const character = text[index];
+      if (quoted) {
+        if (character === '"') {
+          if (text[index + 1] === '"') {
+            field += '"';
+            index += 1;
+          } else {
+            quoted = false;
+          }
+        } else {
+          field += character;
+        }
+      } else if (character === '"') {
+        quoted = true;
+      } else if (character === delimiter) {
+        row.push(field);
+        field = "";
+      } else if (character === "\n") {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+      } else if (character !== "\r") {
+        field += character;
+      }
+    }
+    if (field.length || row.length) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  function buildTable(text, name) {
+    const include = String(name || "").toLowerCase().endsWith(".tsv") ? "\t" : ",";
+    const chunk = text.length > 2_000_000 ? text.slice(0, 2_000_000) : text;
+    const rows = parseDelimited(chunk, include);
+    const wrapper = h("div", { class: "table-wrap" });
+    if (!rows.length) {
+      wrapper.append(h("p", { class: "muted", text: "Empty table." }));
+      return wrapper;
+    }
+    const table = document.createElement("table");
+    const header = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    for (const cell of rows[0]) headerRow.append(h("th", { text: cell }));
+    header.append(headerRow);
+    table.append(header);
+    const body = document.createElement("tbody");
+    const dataRows = rows.slice(1, 201);
+    for (const row of dataRows) {
+      const tr = document.createElement("tr");
+      for (const cell of row) tr.append(h("td", { text: cell }));
+      body.append(tr);
+    }
+    table.append(body);
+    wrapper.append(table);
+    if (rows.length > 201) {
+      wrapper.append(
+        h("p", {
+          class: "muted",
+          text: `Showing the first 200 of ${rows.length - 1} data rows.`,
+        })
+      );
+    }
+    return wrapper;
+  }
+
+  async function fetchText(url) {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
+  }
+
+  async function openPreview(run, artifact) {
+    const url = artifactUrl(run, artifact);
+    els.previewPane.hidden = false;
+    els.previewTitle.textContent = artifact.title || artifact.name;
+    const summary = summarizeParams(run.params);
+    const when =
+      run.imported && artifact.mtime
+        ? `source ${formatTime(artifact.mtime)}`
+        : formatTime(run.created_at);
+    els.previewMeta.textContent = [run.tool_name, run.recipe_title, when, summary]
+      .filter(Boolean)
+      .join(" · ");
+    els.previewBody.replaceChildren();
+    els.previewDownload.href = url;
+    els.previewDownload.setAttribute("download", artifact.name || "artifact");
+    els.previewDownload.textContent = `Download ${artifact.name || "artifact"}`;
+    els.previewPane.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+    try {
+      if (artifact.kind === "image") {
+        els.previewBody.append(h("img", { src: url, alt: artifact.title }));
+      } else if (artifact.kind === "table") {
+        els.previewBody.append(buildTable(await fetchText(url), artifact.name));
+      } else if (artifact.kind === "text") {
+        const text = await fetchText(url);
+        const firstLine = text.split("\n", 1)[0] || "";
+        if (firstLine.includes(",") || firstLine.includes("\t")) {
+          const name = firstLine.includes("\t") ? "data.tsv" : "data.csv";
+          els.previewBody.append(buildTable(text, name));
+        } else {
+          els.previewBody.append(h("pre", { text }));
+        }
+      } else {
+        els.previewBody.append(
+          h("p", {
+            class: "muted",
+            text: "No inline preview for this file type; use the download link below.",
+          })
+        );
+      }
+    } catch (error) {
+      els.previewBody.append(h("p", { class: "warn", text: `Could not load preview: ${error}` }));
+    }
+  }
+
+  async function importExisting() {
+    hideError();
+    setBusy(true);
+    setStatus("Importing existing outputs…", "running");
+    try {
+      const response = await fetch("/analytics/import", {
+        method: "POST",
+        headers: { Accept: "application/json" },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+      setStatus("Import complete", "ok", `${payload.count ?? 0} file(s)`);
+      await loadRuns();
+    } catch (error) {
+      showError(`Import failed: ${error}`);
+      setStatus("Import failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function init() {
+    try {
+      const parsed = JSON.parse(dataEl.textContent || "{}");
+      state.data = parsed && typeof parsed === "object" ? parsed : {};
+    } catch (error) {
+      showError("Could not parse the analytics configuration.");
+      return;
+    }
+    state.data.tools = Array.isArray(state.data.tools) ? state.data.tools : [];
+    state.allRuns = Array.isArray(state.data.runs) ? state.data.runs : [];
+    if (!canGenerate) {
+      els.generate.disabled = true;
+      els.generate.title = "Operator login required";
+      setStatus("View only", "info", "Log in to generate new views.");
+    }
+    renderTools();
+    renderRecipeOptions();
+    renderFilters();
+    renderGallery();
+
+    els.toolSelect.addEventListener("change", () => {
+      state.toolSlug = els.toolSelect.value;
+      renderRecipeOptions();
+    });
+    els.recipeSelect.addEventListener("change", () => {
+      state.recipeId = els.recipeSelect.value;
+      renderControls();
+    });
+    els.generate.addEventListener("click", generate);
+    els.importButton.addEventListener("click", importExisting);
+    els.refresh.addEventListener("click", loadRuns);
+    els.previewClose.addEventListener("click", () => {
+      els.previewPane.hidden = true;
+      els.previewBody.replaceChildren();
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

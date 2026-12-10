@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}3GPP Hub{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('index') }}">3GPP Hub</a>
+    <nav class="nav">
+      <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active"{% endif %}>Overview</a>
+      <a href="{{ url_for('health.page') }}" {% if request.endpoint and request.endpoint.startswith('health.') %}class="active"{% endif %}>Health</a>
+      <a href="{{ url_for('feed.page') }}" {% if request.endpoint and request.endpoint.startswith('feed.') %}class="active"{% endif %}>Changes</a>
+      <a href="{{ url_for('actions.page') }}" {% if request.endpoint and request.endpoint.startswith('actions.') %}class="active"{% endif %}>Actions</a>
+      <a href="{{ url_for('analytics.page') }}" {% if request.endpoint and request.endpoint.startswith('analytics.') %}class="active"{% endif %}>Analytics</a>
+    </nav>
+    <div class="operator-nav">
+      {% if operator %}
+        <span class="pill ok">operator</span>
+        <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button type="submit" class="link-button">Log out</button>
+        </form>
+      {% elif operators_enabled %}
+        <a href="{{ url_for('auth.login', next=request.path) }}">Operator login</a>
+      {% else %}
+        <span class="muted">operator access off</span>
+      {% endif %}
+    </div>
+  </header>
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <p class="notice {% if category == 'error' %}error{% endif %}">{{ message }}</p>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

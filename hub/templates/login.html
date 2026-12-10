@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Operator login · 3GPP Hub{% endblock %}
+{% block content %}
+  <h1>Operator login</h1>
+  <p class="sub">Read pages stay open. A token is only needed to run actions and jobs.</p>
+
+  {% if not enabled %}
+  <div class="notice error">
+    Operator access is not configured. Set <code>HUB_OPERATOR_TOKEN</code> or
+    <code>[auth] operator_token_file</code> and restart the hub.
+  </div>
+  {% else %}
+  {% if error %}<p class="notice error">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('auth.login') }}" class="card login-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <div class="field">
+      <label for="operator-token">Operator token</label>
+      <input id="operator-token" name="token" type="password" autocomplete="current-password" autofocus required>
+    </div>
+    <button type="submit" class="primary">Log in</button>
+  </form>
+  {% endif %}
+{% endblock %}

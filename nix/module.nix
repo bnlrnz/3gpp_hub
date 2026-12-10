@@ -10,7 +10,54 @@ let
   cfg = config.services."3gpp-hub";
   pkg = cfg.package;
 
-  apps = cfg.apps;
+  apps = map (
+    app:
+    lib.filterAttrs (_: value: value != null) {
+      name = app.name;
+      url = app.url;
+      description = app.description;
+      health_url = app.healthUrl;
+      status_url = app.statusUrl;
+      category = app.category;
+    }
+  ) cfg.apps;
+
+  analyticsTools = map (
+    tool:
+    lib.filterAttrs (_: value: value != null) {
+      name = tool.name;
+      kind = tool.kind;
+      repo = tool.repo;
+      python = tool.python;
+      data_dir = tool.dataDir;
+      database = tool.database;
+      raw = tool.raw;
+      output_dir = tool.outputDir;
+      timeout = tool.timeout;
+    }
+  ) cfg.analytics.tools;
+
+  actions = lib.mapAttrs (
+    _: action:
+    lib.filterAttrs (_: value: value != null) {
+      inherit (action)
+        label
+        description
+        type
+        job
+        command
+        cwd
+        env
+        timeout
+        confirm
+        url
+        method
+        body
+        json
+        headers
+        ;
+    }
+  ) cfg.actions;
 
   jobs = lib.mapAttrs (
     _: job:
@@ -38,6 +85,29 @@ let
     };
     state.dir = cfg.stateDir;
     inherit apps jobs;
+    inventory = lib.filterAttrs (_: value: value != null) {
+      spec_archive = cfg.inventory.specArchive;
+      spec_catalog = cfg.inventory.specCatalog;
+      spec_expected = cfg.inventory.specExpected;
+      scas_expected = cfg.inventory.scasExpected;
+    };
+    watchlist = {
+      inherit (cfg.watchlist) specs scas kinds;
+    };
+    analytics = {
+      enabled = cfg.analytics.enable;
+      max_runs = cfg.analytics.maxRuns;
+      tools = analyticsTools;
+    }
+    // lib.optionalAttrs (cfg.analytics.cacheDir != null) {
+      cache_dir = cfg.analytics.cacheDir;
+    };
+    auth = lib.filterAttrs (_: value: value != null) {
+      operator_token_file = cfg.auth.operatorTokenFile;
+      session_secret_file = cfg.auth.sessionSecretFile;
+      cookie_secure = cfg.auth.cookieSecure;
+    };
+    inherit actions;
     notify = {
       enabled = cfg.notify.enable;
       host = cfg.notify.host;
@@ -148,6 +218,21 @@ in
               default = "";
               description = "One-line description shown under the name.";
             };
+            healthUrl = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Health endpoint probed by the health page; defaults to url.";
+            };
+            statusUrl = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Optional /api/status manifest endpoint.";
+            };
+            category = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Optional grouping label.";
+            };
           };
         }
       );
@@ -229,7 +314,6 @@ in
 
     notify = {
       enable = lib.mkEnableOption "mail on new document versions or failed jobs";
-
       host = lib.mkOption {
         type = lib.types.str;
         default = "localhost";
@@ -277,6 +361,220 @@ in
       };
     };
 
+    inventory = {
+      specArchive = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Directory of Spec Butler PDFs for inventory checks.";
+      };
+      specCatalog = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Spec Butler spec_titles.json catalog.";
+      };
+      specExpected = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Expected spec list, typically doc_list.txt.";
+      };
+      scasExpected = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Expected SCAS document list, typically scas_list.txt.";
+      };
+    };
+
+    watchlist = {
+      specs = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Spec numbers that should trigger document mail.";
+      };
+      scas = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "SCAS document numbers that should trigger document mail.";
+      };
+      kinds = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Optional event-kind filter for notifications.";
+      };
+    };
+
+    analytics = {
+      enable = lib.mkEnableOption "the cached statistics analytics surface";
+
+      cacheDir = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Analytics cache directory; defaults to <stateDir>/analytics.";
+      };
+      maxRuns = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 100;
+        description = "Runs kept per analytics tool.";
+      };
+      tools = lib.mkOption {
+        type = lib.types.listOf (
+          lib.types.submodule {
+            options = {
+              name = lib.mkOption {
+                type = lib.types.str;
+                description = "Display name, also used as the URL slug.";
+              };
+              kind = lib.mkOption {
+                type = lib.types.enum [
+                  "sa3_stats"
+                  "gpp_stats"
+                ];
+                description = "Statistics project driving this tool.";
+              };
+              repo = lib.mkOption {
+                type = lib.types.str;
+                description = "Checkout directory of the statistics project.";
+              };
+              python = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Interpreter with the project's dependencies.";
+              };
+              dataDir = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Directory containing meeting spreadsheets and meetings.toml.";
+              };
+              database = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "SQLite database for gpp_stats.";
+              };
+              raw = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Raw snapshot directory for gpp_stats.";
+              };
+              outputDir = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Existing output directory to import on first view.";
+              };
+              timeout = lib.mkOption {
+                type = lib.types.ints.positive;
+                default = 900;
+                description = "Seconds before a generation run is stopped.";
+              };
+            };
+          }
+        );
+        default = [ ];
+        description = "Statistics tools exposed on the analytics page.";
+      };
+    };
+
+    auth = {
+      operatorTokenFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "File containing the operator token. Prefer environmentFile with HUB_OPERATOR_TOKEN instead.";
+      };
+      sessionSecretFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "File containing the Flask session secret; generated in stateDir when omitted.";
+      };
+      cookieSecure = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Set the Secure flag on the session cookie (enable behind TLS).";
+      };
+    };
+
+    actions = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            label = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Button label; defaults to the action id.";
+            };
+            description = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "One-line explanation.";
+            };
+            type = lib.mkOption {
+              type = lib.types.enum [
+                "job"
+                "command"
+                "http"
+              ];
+              default = "command";
+              description = "Action implementation.";
+            };
+            confirm = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Ask for confirmation before running.";
+            };
+            timeout = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 3600;
+              description = "Seconds before the action is stopped.";
+            };
+            job = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Existing job id for type = job.";
+            };
+            command = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "Argv for type = command.";
+            };
+            cwd = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Working directory for type = command.";
+            };
+            env = lib.mkOption {
+              type = lib.types.attrsOf lib.types.str;
+              default = { };
+              description = "Extra environment for type = command.";
+            };
+            url = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Endpoint for type = http.";
+            };
+            method = lib.mkOption {
+              type = lib.types.str;
+              default = "POST";
+              description = "HTTP method for type = http.";
+            };
+            body = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Plain request body for type = http.";
+            };
+            json = lib.mkOption {
+              type = lib.types.nullOr lib.types.attrs;
+              default = null;
+              description = "JSON body table for type = http.";
+            };
+            headers = lib.mkOption {
+              type = lib.types.attrsOf lib.types.str;
+              default = { };
+              description = "Extra HTTP headers for type = http.";
+            };
+          };
+        }
+      );
+      default = { };
+      description = "Allow-listed operations surfaced on the actions page.";
+    };
+
     daily = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -321,11 +619,16 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = lib.mapAttrsToList (name: job: {
-      assertion =
-        job.type != "scas" || (job.downloader != null && job.scas_list != null && job.processor != null);
-      message = "services.3gpp-hub.jobs.${name}: scas jobs need downloader, scas_list and processor.";
-    }) cfg.jobs;
+    assertions =
+      lib.mapAttrsToList (name: job: {
+        assertion =
+          job.type != "scas" || (job.downloader != null && job.scas_list != null && job.processor != null);
+        message = "services.3gpp-hub.jobs.${name}: scas jobs need downloader, scas_list and processor.";
+      }) cfg.jobs
+      ++ lib.mapAttrsToList (name: action: {
+        assertion = action.type != "job" || (action.job != null && builtins.hasAttr action.job cfg.jobs);
+        message = "services.3gpp-hub.actions.${name}: job actions need an existing job id.";
+      }) cfg.actions;
 
     users.users.${cfg.user} = lib.mkIf cfg.createUser {
       isSystemUser = true;
@@ -351,7 +654,7 @@ in
     };
 
     systemd.services."3gpp-hub-daily" = lib.mkIf cfg.daily.enable {
-      description = "3GPP Hub daily checks and digest";
+      description = "3GPP Hub daily checks and change digest";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       path = cfg.extraPackages;

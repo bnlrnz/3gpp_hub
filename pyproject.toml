@@ -19,7 +19,7 @@ dev = ["pytest>=8"]
 packages = ["hub"]
 
 [tool.setuptools.package-data]
-hub = ["templates/*.html"]
+hub = ["templates/*.html", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

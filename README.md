@@ -18,10 +18,18 @@ Two jobs exist today:
 hub/config.py        TOML config loading
 hub/jobs.py          job runner, SCAS pipeline, status files
 hub/checks.py        canonical vs viewer divergence
-hub/daily.py         daily jobs + change mail
+hub/daily.py         daily jobs + change events + mail
 hub/notify.py        SMTP change mail
-hub/web.py           landing page and run buttons
-hub/templates/       server-rendered page
+hub/feed.py          change feed and watchlist
+hub/health.py        service health and local inventory
+hub/actions.py       allow-listed actions and audit
+hub/auth.py          operator session and CSRF
+hub/analytics.py     cached statistics runs
+hub/analytics_spec.py parameter schemas for the statistics CLIs
+hub/web.py           landing page, feature pages and run buttons
+hub/templates/       server-rendered pages
+hub/static/          shared dark theme and analytics controls
+docs/                roadmap and analytics cache notes
 deploy/              systemd units, timer, nginx snippet
 state/               runtime state (git-ignored)
 ```
@@ -57,6 +65,18 @@ a **Run** button. Daily jobs are normally driven by
 `state/daily.json`, but only sends mail when a job found new document versions or
 failed. Unchanged runs stay silent.
 
+Feature pages:
+
+- `/health` — service HTTP checks, `/api/status` manifest summaries, job
+  freshness, and inventory counts for the spec archive, catalog and SCAS
+  database/zips.
+- `/changes` — change feed over SCAS documents, spec PDFs, catalog updates and
+  job transitions, with a watchlist for notification filtering.
+- `/actions` — allow-listed operations in the connected tools, with tracked
+  status and an audit trail in the change feed.
+- `/analytics` — cached, parameterised chart/animation/data runs from
+  `3gpp_stats` and `3gpp_stats_countries`. See `docs/ANALYTICS.md`.
+
 ## SCAS updates
 
 The `scas` job keeps its own canonical database in `state/scas/`:
@@ -74,18 +94,39 @@ copy, one interface-only change is needed there: read the database and
 defaults). Until then, set `viewer_database` to the browser's copy and the
 landing page will flag the divergence.
 
-## Mail
+## Mail and watchlist
 
 Configure `[notify]` with an SMTP relay. Mail is sent only when a daily run finds
-new document versions (the SCAS database gained doc IDs) or a job failed, so a
-quiet day produces no mail. Disabled by default.
+new document versions (the SCAS database gained doc IDs), a spec PDF changed, or
+a job failed, so a quiet day produces no mail. `[watchlist]` narrows document
+mail to selected spec numbers or SCAS documents; job failures always notify. The
+change feed itself always shows every event. Disabled by default.
+
+## Actions and operator access
+
+Read pages stay open. Mutating routes — the job **Run** buttons and every entry
+under `[actions.*]` — require an operator session. Set `HUB_OPERATOR_TOKEN` or
+`auth.operator_token_file`; the token is compared in constant time and never
+written to logs. `auth.cookie_secure = true` when served over TLS.
+
+Actions are allow-listed in config with `type = "job"` (run an existing job),
+`"command"` (one argv, no shell) or `"http"` (call a REST endpoint). Each run is
+tracked under `state/actions/` and emits `action.started`, `action.ok` and
+`action.failed` events to the change feed. There is no generic shell endpoint.
+
+## Future work
+
+`docs/ROADMAP.md` tracks the next pieces, including the plan for the hub to
+orchestrate multiple local-first Mirko meeting sessions.
 
 ## Deliberate non-goals
 
 - No modification of the other projects' internal logic.
-- No shared database across projects; divergence is reported, not reconciled.
+- No shared database across projects; the hub keeps its own feed database, but
+  divergence is reported, not reconciled.
 - No git submodules or vendoring. Paths in `config.toml` are the integration.
-- No multi-user auth; bind to loopback and put it behind the reverse proxy.
+- No multi-user accounts; a single operator token guards mutations and read
+  pages stay behind the reverse proxy.
 
 ## Nix
 
@@ -109,8 +150,8 @@ nix flake check
         enable = true;
         port = 8091;
         apps = [
-          { name = "Spec Butler"; url = "https://butler.b3lo.de"; }
-          { name = "SCAS Browser"; url = "https://scas.b3lo.de"; }
+          { name = "Spec Butler"; url = "https://butler.b3lo.de"; healthUrl = "https://butler.b3lo.de/healthz"; statusUrl = "https://butler.b3lo.de/api/status"; }
+          { name = "SCAS Browser"; url = "https://scas.b3lo.de"; healthUrl = "https://scas.b3lo.de/healthz"; statusUrl = "https://scas.b3lo.de/api/status"; }
         ];
         jobs.scas_update = {
           type = "scas";
@@ -119,6 +160,11 @@ nix flake check
           scas_list = "/opt/3gpp_spec_downloader/scas_list.txt";
           processor = "/opt/scas_doc_processor/zip2database.py";
         };
+        actions.scas_update = {
+          type = "job";
+          job = "scas_update";
+          confirm = true;
+        };
       };
     })
   ];
@@ -126,9 +172,9 @@ nix flake check
 ```
 
 The module generates `config.toml` from Nix options, creates the system user
-and state directory, and installs the service plus the daily timer. SMTP
-credentials stay out of the store: set `notify.username` and point
-`environmentFile` at a file containing `HUB_SMTP_PASSWORD=...`.
+and state directory, and installs the service plus the daily timer. Secrets stay
+out of the store: use `environmentFile` for `HUB_SMTP_PASSWORD` and
+`HUB_OPERATOR_TOKEN` (or point `auth.operatorTokenFile` at a secret path).
 
 ## Tests
 

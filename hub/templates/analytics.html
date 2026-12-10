@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Analytics · 3GPP Hub{% endblock %}
+{% block head %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<style>
+  .analytics-layout { display: grid; gap: 1rem; }
+  .analytics-controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .85rem; margin-top: .9rem; }
+  .analytics-controls fieldset { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: .6rem .7rem; background: var(--panel-2); }
+  .analytics-controls legend { color: var(--muted); font-size: .84rem; padding: 0 .25rem; }
+  .analytics-controls .field output { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .analytics-controls .checks { display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
+  .analytics-controls .check { display: flex; align-items: center; gap: .35rem; color: var(--text); font-size: .88rem; }
+  .analytics-controls .hint { color: var(--muted); font-size: .78rem; margin-top: .3rem; }
+  .analytics-controls input[type="range"] { width: 100%; }
+  .analytics-controls input[type="text"], .analytics-controls select { width: 100%; }
+  .analytics-status { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; min-height: 1.7rem; margin-top: .8rem; }
+  .analytics-error { border-color: var(--bad); color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .chip { padding: .18rem .6rem; border-radius: 999px; font-size: .8rem; }
+  .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .gallery-toolbar { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; margin-bottom: .75rem; }
+  .gallery-toolbar .label { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; margin-bottom: .25rem; }
+  .gallery .tile { padding: 0; text-align: left; cursor: pointer; }
+  .gallery .tile .thumb .glyph { font-size: 1.4rem; color: var(--muted); letter-spacing: .05em; }
+  .gallery .tile .meta { overflow-wrap: anywhere; }
+  .preview-pane { padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .preview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+  .preview-body { margin-top: .75rem; }
+  .preview-body img { max-width: 100%; height: auto; border-radius: 6px; background: var(--bg); }
+  .params { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+  .recipe-note { margin-top: .5rem; }
+  .recipe-note .warn-text { color: var(--warn); }
+</style>
+{% endblock %}
+{% block content %}
+  <h1>Analytics</h1>
+  <p class="sub">Cached charts, animations and data from the statistics tools.</p>
+
+  {% if not enabled %}
+  <div class="notice">
+    <strong>Analytics disabled.</strong>
+    {% if analytics.enabled %}
+      No analytics tools are configured. Add an <code>[[analytics.tools]]</code> entry to enable this page.
+    {% else %}
+      Enable it with <code>enabled = true</code> under <code>[analytics]</code> in the hub configuration.
+    {% endif %}
+  </div>
+  {% else %}
+  {% if not operator %}
+  <p class="notice">
+    Viewing cached results. Generating new views requires the operator token.
+    <a href="{{ url_for('auth.login', next=request.path) }}">Log in</a>.
+  </p>
+  {% endif %}
+  <div id="analytics" class="analytics-layout" data-can-generate="{{ 'true' if operator else 'false' }}">
+    <section class="card">
+      <div class="toolbar">
+        <label class="field">Tool
+          <select id="tool-select"></select>
+        </label>
+        <label class="field">Recipe
+          <select id="recipe-select"></select>
+        </label>
+        <button id="generate-button" class="primary" type="button">Generate</button>
+        <button id="refresh-button" type="button">Refresh gallery</button>
+        <button id="import-button" type="button">Import existing</button>
+      </div>
+      <div id="recipe-note" class="muted recipe-note"></div>
+      <div id="param-controls" class="analytics-controls"></div>
+      <div id="analytics-status" class="analytics-status" aria-live="polite">
+        <span class="muted">Idle.</span>
+      </div>
+      <pre id="analytics-error" class="analytics-error" hidden></pre>
+    </section>
+
+    <section>
+      <h2>Latest views</h2>
+      <div class="gallery-toolbar">
+        <div>
+          <div class="label">Tool</div>
+          <div id="tool-filters" class="chips"></div>
+        </div>
+        <div>
+          <div class="label">Kind</div>
+          <div id="kind-filters" class="chips"></div>
+        </div>
+      </div>
+      <div id="gallery" class="gallery"></div>
+      <p id="gallery-empty" class="muted" hidden>No cached views yet. Generate one above, or import existing outputs.</p>
+    </section>
+
+    <section id="preview-pane" class="preview-pane" hidden>
+      <div class="preview-head">
+        <div>
+          <h3 id="preview-title"></h3>
+          <div id="preview-meta" class="muted"></div>
+        </div>
+        <button id="preview-close" type="button">Close</button>
+      </div>
+      <div id="preview-body" class="preview-body"></div>
+      <p><a id="preview-download" href="#" download>Download</a></p>
+    </section>
+  </div>
+
+  <script type="application/json" id="analytics-data">{{ data_json | safe }}</script>
+  <script src="{{ url_for('static', filename='analytics.js') }}" defer></script>
+  {% endif %}
+{% endblock %}

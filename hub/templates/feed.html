@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Changes · 3GPP Hub{% endblock %}
+{% block content %}
+  <h1>Changes</h1>
+  <p class="sub">New documents, job transitions and watched specification changes.</p>
+
+  <h2>Watchlist</h2>
+  <div class="card">
+    <p>
+      Specs:
+      {% if watchlist.specs %}
+        {% for spec in watchlist.specs %}<span class="pill">{{ spec }}</span> {% endfor %}
+      {% else %}<span class="muted">all</span>{% endif %}
+      &nbsp;·&nbsp;
+      SCAS:
+      {% if watchlist.scas %}
+        {% for spec in watchlist.scas %}<span class="pill">{{ spec }}</span> {% endfor %}
+      {% else %}<span class="muted">all</span>{% endif %}
+    </p>
+    <p>
+      Kinds:
+      {% if watchlist.kinds %}
+        {% for kind in watchlist.kinds %}<span class="pill">{{ kind }}</span> {% endfor %}
+      {% else %}<span class="muted">all</span>{% endif %}
+    </p>
+    <p class="muted">
+      {{ watched_count }} of the latest {{ total_count }} events
+      {% if watchlist.specs or watchlist.scas or watchlist.kinds %}match{% else %}would match{% endif %}
+      this watchlist. Job failures always notify.
+    </p>
+  </div>
+
+  <h2>Filter</h2>
+  <div class="toolbar">
+    <form method="get" action="{{ url_for('feed.page') }}" class="toolbar">
+      <div class="field">
+        <label for="filter-kind">Kind</label>
+        <select id="filter-kind" name="kind">
+          <option value="">All kinds</option>
+          {% for kind in kinds %}
+          <option value="{{ kind }}" {% if filters.kind == kind %}selected{% endif %}>{{ kind }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="filter-source">Source</label>
+        <select id="filter-source" name="source">
+          <option value="">All sources</option>
+          {% for source in sources %}
+          <option value="{{ source }}" {% if filters.source == source %}selected{% endif %}>{{ source }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="filter-severity">Severity</label>
+        <select id="filter-severity" name="severity">
+          <option value="">All severities</option>
+          {% for severity in severities %}
+          <option value="{{ severity }}" {% if filters.severity == severity %}selected{% endif %}>{{ severity }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="filter-q">Search</label>
+        <input id="filter-q" type="search" name="q" value="{{ filters.q }}" placeholder="title, detail, subject">
+      </div>
+      <button type="submit">Apply</button>
+    </form>
+    <form method="post" action="{{ url_for('feed.refresh') }}">
+      <button type="submit" class="primary">Refresh</button>
+    </form>
+  </div>
+
+  <h2>Latest events</h2>
+  {% if events %}
+  <div class="card">
+    {% for event in events %}
+    <div class="event">
+      <div>
+        <span class="pill {{ event.severity }}">{{ event.severity }}</span>
+        <span class="pill">{{ event.kind }}</span>
+        {% if event.subject %}<span class="pill">{{ event.subject }}</span>{% endif %}
+      </div>
+      <div>
+        {% if event.url %}
+        <a href="{{ event.url }}" target="_blank" rel="noreferrer">{{ event.title }}</a>
+        {% else %}{{ event.title }}{% endif %}
+      </div>
+      <div class="meta">{{ event.created_at }}{% if event.source %} · {{ event.source }}{% endif %}</div>
+      {% if event.detail %}<div class="muted">{{ event.detail }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% elif filters.kind or filters.source or filters.severity or filters.q %}
+  <p class="notice">No events match these filters.</p>
+  {% else %}
+  <p class="notice">No events yet. Run a job or refresh the feed.</p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Actions · 3GPP Hub{% endblock %}
+{% block content %}
+  <h1>Actions</h1>
+  <p class="sub">Allow-listed operations in the connected tools, with tracked results.</p>
+
+  {% if not operator and operators_enabled %}
+  <p class="notice">
+    Running actions requires the operator token.
+    <a href="{{ url_for('auth.login', next=request.path) }}">Log in</a>.
+  </p>
+  {% elif not operators_enabled %}
+  <p class="notice error">
+    Operator access is not configured. Set <code>HUB_OPERATOR_TOKEN</code> or
+    <code>[auth] operator_token_file</code> to enable action buttons.
+  </p>
+  {% endif %}
+
+  <h2>Configured actions</h2>
+  {% include "_actions.html" %}
+
+  <h2>Audit</h2>
+  {% if events %}
+  <div class="card">
+    {% for event in events %}
+    <div class="event">
+      <div>
+        <span class="pill {{ event.severity }}">{{ event.severity }}</span>
+        <span class="pill">{{ event.kind }}</span>
+      </div>
+      <div>{{ event.title }}</div>
+      <div class="meta">{{ event.created_at }}</div>
+      {% if event.detail %}<div class="muted">{{ event.detail }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="notice">No action runs recorded yet.</p>
+  {% endif %}
+{% endblock %}

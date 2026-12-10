@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+{% block title %}Health · 3GPP Hub{% endblock %}
+{% block content %}
+  <h1>Health</h1>
+  <p class="sub">Service status, job freshness and local inventory. Generated {{ health.generated_at }}.</p>
+
+  {% set warnings = health.warnings + inventory.warnings %}
+  {% if warnings %}
+    <h2>Warnings</h2>
+    <div class="notice error">
+      <ul>
+        {% for warning in warnings %}
+          <li><span class="muted">{{ warning.source }}</span> — {{ warning.message }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <h2>Overview</h2>
+  <div class="stat-grid">
+    {% for item in inventory.summary %}
+      <div class="stat">
+        <span class="value">{{ item.value }}</span>
+        <span class="label">{{ item.label }}</span>
+      </div>
+    {% endfor %}
+  </div>
+
+  <h2>Services</h2>
+  {% if health.services %}
+    <div class="grid cols-auto">
+      {% for service in health.services %}
+        <div class="card">
+          <strong>{{ service.name }}</strong>
+          <div class="muted">{{ service.category or "Uncategorised" }}</div>
+          <p>
+            {% if service.ok is none %}
+              <span class="pill">no URL</span>
+            {% elif service.ok %}
+              <span class="pill ok">ok {{ service.status_code }}</span>
+            {% else %}
+              <span class="pill error">failed{% if service.status_code %} {{ service.status_code }}{% endif %}</span>
+            {% endif %}
+            {% if service.latency_ms is not none %}
+              <span class="muted">{{ service.latency_ms }} ms</span>
+            {% endif %}
+          </p>
+          {% if service.error %}<p class="muted">{{ service.error }}</p>{% endif %}
+          {% if service.manifest %}
+            <p class="muted">
+              {% if service.manifest.version %}v{{ service.manifest.version }} · {% endif %}
+              {{ service.manifest.health.detail or "no detail" }}
+            </p>
+            {% if service.manifest.data.updated_at %}
+              <p class="muted">data {{ service.manifest.data.updated_at }}</p>
+            {% endif %}
+            {% if service.manifest.data.counts %}
+              <p class="muted">
+                {% for key, value in service.manifest.data.counts.items() %}{{ key }} {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}
+              </p>
+            {% endif %}
+          {% elif service.manifest_error %}
+            <p class="muted">manifest: {{ service.manifest_error }}</p>
+          {% endif %}
+          {% if service.url %}
+            <p class="muted"><a href="{{ service.url }}">{{ service.url }}</a></p>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="notice">No apps configured.</p>
+  {% endif %}
+
+  <h2>Jobs</h2>
+  {% if health.jobs %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Job</th>
+            <th>Schedule</th>
+            <th>Status</th>
+            <th>Finished</th>
+            <th>Age</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for job in health.jobs %}
+            <tr>
+              <td>
+                <strong>{{ job.name }}</strong>
+                {% if job.stale %}<span class="pill warn">stale</span>{% endif %}
+                {% if job.error %}<div class="muted">{{ job.error }}</div>{% endif %}
+              </td>
+              <td>{{ job.schedule }}</td>
+              <td>
+                {% if job.status == "ok" %}
+                  <span class="pill ok">ok</span>
+                {% elif job.status == "failed" %}
+                  <span class="pill error">failed</span>
+                {% elif job.status == "running" %}
+                  <span class="pill warn">running</span>
+                {% else %}
+                  <span class="pill">{{ job.status }}</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if job.finished %}{{ job.finished }}{% else %}<span class="muted">never</span>{% endif %}
+              </td>
+              <td>
+                {% if job.age_s is none %}
+                  —
+                {% elif job.age_s < 3600 %}
+                  {{ job.age_s }} s
+                {% elif job.age_s < 86400 %}
+                  {{ (job.age_s / 3600) | round(1) }} h
+                {% else %}
+                  {{ (job.age_s / 86400) | round(1) }} d
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="notice">No jobs configured.</p>
+  {% endif %}
+
+  {% set archive = inventory.spec_archive %}
+  <h2>Spec archive</h2>
+  {% if not archive.path %}
+    <p class="notice">No spec archive configured.</p>
+  {% elif not archive.exists %}
+    <p class="notice">Archive not available: {{ archive.path }}</p>
+  {% else %}
+    <div class="stat-grid">
+      <div class="stat"><span class="value">{{ archive.pdf_count }}</span><span class="label">PDFs</span></div>
+      <div class="stat"><span class="value">{{ archive.doc_count }}</span><span class="label">Unique specs</span></div>
+      <div class="stat"><span class="value">{{ archive.release_count }}</span><span class="label">Releases</span></div>
+      <div class="stat"><span class="value">{{ archive.missing_titles.count }}</span><span class="label">Missing titles</span></div>
+      <div class="stat"><span class="value">{{ archive.unexpected.count }}</span><span class="label">Unexpected specs</span></div>
+    </div>
+
+    {% if archive.latest %}
+      <p class="muted">Latest: {{ archive.latest | join(", ") }}</p>
+    {% endif %}
+
+    {% if archive.catalog.path %}
+      <p class="muted">
+        Catalog:
+        {% if archive.catalog.exists %}
+          {{ archive.catalog.specs }} specs
+          {% if archive.catalog.generated_at %}· generated {{ archive.catalog.generated_at }}{% endif %}
+        {% else %}
+          not available
+        {% endif %}
+      </p>
+    {% endif %}
+
+    {% if archive.missing_titles.count %}
+      <details>
+        <summary>{{ archive.missing_titles.count }} archive specs without a catalog title</summary>
+        <p class="muted">{{ archive.missing_titles.items | join(", ") }}{% if archive.missing_titles.count > archive.missing_titles.items | length %} …{% endif %}</p>
+      </details>
+    {% endif %}
+
+    {% if archive.expected_count and archive.missing.count %}
+      <details>
+        <summary>{{ archive.missing.count }} expected specs missing from the archive</summary>
+        <p class="muted">{{ archive.missing.items | join(", ") }}{% if archive.missing.count > archive.missing.items | length %} …{% endif %}</p>
+      </details>
+    {% endif %}
+
+    {% if archive.expected_count and archive.unexpected.count %}
+      <details>
+        <summary>{{ archive.unexpected.count }} archive specs not in the expected list</summary>
+        <p class="muted">{{ archive.unexpected.items | join(", ") }}{% if archive.unexpected.count > archive.unexpected.items | length %} …{% endif %}</p>
+      </details>
+    {% endif %}
+
+    {% if archive.parse_failures.count %}
+      <details>
+        <summary>{{ archive.parse_failures.count }} PDFs with a non-standard filename</summary>
+        <p class="muted">{{ archive.parse_failures.items | join(", ") }}{% if archive.parse_failures.count > archive.parse_failures.items | length %} …{% endif %}</p>
+      </details>
+    {% endif %}
+  {% endif %}
+
+  {% set scas = inventory.scas %}
+  <h2>SCAS</h2>
+  {% if not scas.exists %}
+    <p class="notice">SCAS database not available: {{ scas.path }}</p>
+  {% else %}
+    <div class="stat-grid">
+      <div class="stat"><span class="value">{{ scas.docs }}</span><span class="label">Documents</span></div>
+      <div class="stat"><span class="value">{{ scas.tests }}</span><span class="label">Tests</span></div>
+      <div class="stat"><span class="value">{{ scas.links }}</span><span class="label">Links</span></div>
+      <div class="stat"><span class="value">{{ scas.zip_count }}</span><span class="label">ZIP files</span></div>
+      <div class="stat"><span class="value">{{ scas.unprocessed_zips.count }}</span><span class="label">Unprocessed ZIPs</span></div>
+      <div class="stat"><span class="value">{{ scas.missing.count }}</span><span class="label">Missing specs</span></div>
+      <div class="stat"><span class="value">{{ scas.unexpected.count }}</span><span class="label">Unexpected specs</span></div>
+    </div>
+
+    {% if scas.releases %}
+      <p class="muted">
+        Releases:
+        {% for release in scas.releases %}{{ release.release }} ({{ release.count }}){% if not loop.last %} · {% endif %}{% endfor %}
+      </p>
+    {% endif %}
+
+    {% if scas.latest %}
+      <h3>Latest documents</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Document</th><th>Spec</th><th>Release</th><th>Version</th><th>NF</th></tr>
+          </thead>
+          <tbody>
+            {% for doc in scas.latest %}
+              <tr>
+                <td>{{ doc.doc_id or doc.doc_number or "—" }}</td>
+                <td>{{ doc.doc_number or "—" }}</td>
+                <td>{{ doc.release or "—" }}</td>
+                <td>{{ doc.version or "—" }}</td>
+                <td>{{ doc.nf_name or "—" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
+    {% if scas.divergence %}
+      <p>
+        Viewer database:
+        {% if scas.divergence.differ %}
+          <span class="pill warn">differs</span>
+        {% else %}
+          <span class="pill ok">in sync</span>
+        {% endif %}
+        <span class="muted">canonical {{ scas.divergence.canonical }} · viewer {{ scas.divergence.viewer }}</span>
+      </p>
+    {% endif %}
+
+    {% if scas.missing.count %}
+      <details>
+        <summary>{{ scas.missing.count }} expected specs missing from SCAS</summary>
+        <p class="muted">{{ scas.missing.items | join(", ") }}{% if scas.missing.count > scas.missing.items | length %} …{% endif %}</p>
+      </details>
+    {% endif %}
+
+    {% if scas.unexpected.count %}
+      <details>
+        <summary>{{ scas.unexpected.count }} SCAS specs not in the expected list</summary>
+        <p class="muted">{{ scas.unexpected.items | join(", ") }}{% if scas.unexpected.count > scas.unexpected.items | length %} …{% endif %}</p>
+      </details>
+    {% endif %}
+
+    {% if scas.unprocessed_zips.count %}
+      <details>
+        <summary>{{ scas.unprocessed_zips.count }} ZIP files without a database document</summary>
+        <p class="muted">{{ scas.unprocessed_zips.items | join(", ") }}{% if scas.unprocessed_zips.count > scas.unprocessed_zips.items | length %} …{% endif %}</p>
+      </details>
+    {% endif %}
+  {% endif %}
+{% endblock %}

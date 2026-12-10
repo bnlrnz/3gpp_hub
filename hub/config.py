@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +14,9 @@ class App:
     name: str
     url: str
     description: str = ""
+    health_url: str = ""
+    status_url: str = ""
+    category: str = ""
 
 
 @dataclass
@@ -46,6 +51,73 @@ class Notify:
 
 
 @dataclass
+class Inventory:
+    spec_archive: Path | None = None
+    spec_catalog: Path | None = None
+    spec_expected: Path | None = None
+    scas_expected: Path | None = None
+
+
+@dataclass
+class Watchlist:
+    specs: list[str] = field(default_factory=list)
+    scas: list[str] = field(default_factory=list)
+    kinds: list[str] = field(default_factory=list)
+
+
+@dataclass
+class AnalyticsTool:
+    name: str
+    kind: str  # "sa3_stats" or "gpp_stats"
+    repo: Path
+    python: str = sys.executable
+    data_dir: Path | None = None
+    database: Path | None = None
+    raw: Path | None = None
+    output_dir: Path | None = None
+    timeout: int = 900
+
+
+@dataclass
+class Analytics:
+    enabled: bool = False
+    cache_dir: Path | None = None
+    max_runs: int = 100
+    tools: list[AnalyticsTool] = field(default_factory=list)
+
+
+@dataclass
+class Auth:
+    operator_token: str = ""
+    operator_token_file: Path | None = None
+    session_secret: str = ""
+    session_secret_file: Path | None = None
+    cookie_secure: bool = False
+
+
+@dataclass
+class Action:
+    name: str
+    label: str = ""
+    description: str = ""
+    type: str = "command"  # "job", "command" or "http"
+    confirm: bool = False
+    timeout: int = 3600
+    # type = "job"
+    job: str | None = None
+    # type = "command"
+    command: list[str] = field(default_factory=list)
+    cwd: Path | None = None
+    env: dict[str, str] = field(default_factory=dict)
+    # type = "http"
+    url: str = ""
+    method: str = "POST"
+    body: str = ""
+    json_body: dict | None = None
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
 class Config:
     server_host: str
     server_port: int
@@ -53,11 +125,128 @@ class Config:
     apps: list[App]
     jobs: dict[str, Job]
     notify: Notify
+    inventory: Inventory = field(default_factory=Inventory)
+    watchlist: Watchlist = field(default_factory=Watchlist)
+    analytics: Analytics = field(default_factory=Analytics)
+    auth: Auth = field(default_factory=Auth)
+    actions: dict[str, Action] = field(default_factory=dict)
 
 
 def _resolve(base: Path, value: str) -> Path:
     path = Path(value).expanduser()
     return path if path.is_absolute() else (base / path).resolve()
+
+
+def _resolve_optional(base: Path, value: str | None) -> Path | None:
+    return _resolve(base, value) if value else None
+
+
+def _load_inventory(base: Path, raw: dict) -> Inventory:
+    return Inventory(
+        spec_archive=_resolve_optional(base, raw.get("spec_archive")),
+        spec_catalog=_resolve_optional(base, raw.get("spec_catalog")),
+        spec_expected=_resolve_optional(base, raw.get("spec_expected")),
+        scas_expected=_resolve_optional(base, raw.get("scas_expected")),
+    )
+
+
+def _load_watchlist(raw: dict) -> Watchlist:
+    return Watchlist(
+        specs=[str(item) for item in raw.get("specs", [])],
+        scas=[str(item) for item in raw.get("scas", [])],
+        kinds=[str(item) for item in raw.get("kinds", [])],
+    )
+
+
+def _load_analytics(base: Path, raw: dict, state_dir: Path) -> Analytics:
+    tools: list[AnalyticsTool] = []
+    names: set[str] = set()
+    for item in raw.get("tools", []):
+        name = item.get("name")
+        kind = item.get("kind")
+        repo = item.get("repo")
+        if not name or not kind or not repo:
+            raise ValueError("analytics tool needs name, kind and repo")
+        if name in names:
+            raise ValueError(f"duplicate analytics tool name {name!r}")
+        names.add(name)
+        if kind not in ("sa3_stats", "gpp_stats"):
+            raise ValueError(f"analytics tool {name!r}: unknown kind {kind!r}")
+        python = item.get("python") or sys.executable
+        if "/" in python:
+            python = str(_resolve(base, python))
+        tools.append(
+            AnalyticsTool(
+                name=name,
+                kind=kind,
+                repo=_resolve(base, repo),
+                python=python,
+                data_dir=_resolve_optional(base, item.get("data_dir")),
+                database=_resolve_optional(base, item.get("database")),
+                raw=_resolve_optional(base, item.get("raw")),
+                output_dir=_resolve_optional(base, item.get("output_dir")),
+                timeout=int(item.get("timeout", 900)),
+            )
+        )
+    cache_dir = _resolve_optional(base, raw.get("cache_dir"))
+    return Analytics(
+        enabled=bool(raw.get("enabled", False)),
+        cache_dir=cache_dir or state_dir / "analytics",
+        max_runs=int(raw.get("max_runs", 100)),
+        tools=tools,
+    )
+
+
+def _load_auth(base: Path, raw: dict) -> Auth:
+    return Auth(
+        operator_token=str(raw.get("operator_token", "")),
+        operator_token_file=_resolve_optional(base, raw.get("operator_token_file")),
+        session_secret=str(raw.get("session_secret", "")),
+        session_secret_file=_resolve_optional(base, raw.get("session_secret_file")),
+        cookie_secure=bool(raw.get("cookie_secure", False)),
+    )
+
+
+def _load_actions(base: Path, raw: dict, jobs: dict[str, Job]) -> dict[str, Action]:
+    actions: dict[str, Action] = {}
+    for name, item in raw.items():
+        kind = item.get("type", "command")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ValueError(f"action {name!r}: name may only contain letters, digits, _ and -")
+        if kind not in ("job", "command", "http"):
+            raise ValueError(f"action {name!r}: unknown type {kind!r}")
+        action = Action(
+            name=name,
+            label=str(item.get("label") or name),
+            description=str(item.get("description", "")),
+            type=kind,
+            confirm=bool(item.get("confirm", False)),
+            timeout=int(item.get("timeout", 3600)),
+            job=item.get("job"),
+            command=list(item.get("command", [])),
+            cwd=_resolve_optional(base, item.get("cwd")),
+            env={str(k): str(v) for k, v in item.get("env", {}).items()},
+            url=str(item.get("url", "")),
+            method=str(item.get("method", "POST")).upper(),
+            body=str(item.get("body", "")),
+            json_body=item.get("json"),
+            headers={str(k): str(v) for k, v in item.get("headers", {}).items()},
+        )
+        if kind == "job":
+            if not action.job or action.job not in jobs:
+                raise ValueError(f"action {name!r}: job action needs a configured job")
+        elif kind == "command":
+            if not action.command:
+                raise ValueError(f"action {name!r}: command action needs a command")
+        else:
+            if not action.url:
+                raise ValueError(f"action {name!r}: http action needs a url")
+            if action.method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+                raise ValueError(f"action {name!r}: unsupported HTTP method {action.method!r}")
+            if action.json_body is not None and not isinstance(action.json_body, dict):
+                raise ValueError(f"action {name!r}: json must be a table")
+        actions[name] = action
+    return actions
 
 
 def load(path: str | Path) -> Config:
@@ -67,6 +256,7 @@ def load(path: str | Path) -> Config:
 
     server = data.get("server", {})
     state = data.get("state", {})
+    state_dir = _resolve(base, state.get("dir", "./state"))
 
     jobs: dict[str, Job] = {}
     for name, raw in data.get("jobs", {}).items():
@@ -83,8 +273,13 @@ def load(path: str | Path) -> Config:
     return Config(
         server_host=server.get("host", "127.0.0.1"),
         server_port=int(server.get("port", 8090)),
-        state_dir=_resolve(base, state.get("dir", "./state")),
+        state_dir=state_dir,
         apps=[App(**app) for app in data.get("apps", [])],
         jobs=jobs,
         notify=notify,
+        inventory=_load_inventory(base, data.get("inventory", {})),
+        watchlist=_load_watchlist(data.get("watchlist", {})),
+        analytics=_load_analytics(base, data.get("analytics", {}), state_dir),
+        auth=_load_auth(base, data.get("auth", {})),
+        actions=_load_actions(base, data.get("actions", {}), jobs),
     )
