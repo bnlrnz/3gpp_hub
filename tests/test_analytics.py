@@ -651,6 +651,89 @@ def test_latest_views_captions_old_artifacts(tmp_path):
     assert all(v["artifact"]["path"] != "meetings.txt" for v in views)
 
 
+def test_sidecar_description_becomes_caption(tmp_path):
+    # A sidecar description wins over the generic kind caption, even when
+    # its chart_class is unknown to the hub's caption map.
+    (tmp_path / "mystery.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "mystery.txt").write_text(
+        "# chart_class: brand_new_chart\n"
+        "# description: Brand-new chart, described by its text file.\n"
+        "# image_file: mystery.png\n"
+        "# ---\n"
+        "A,B\n1,2\n"
+    )
+    (tmp_path / "plain.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "plain.txt").write_text(
+        "# description: Plain chart, described by its text file.\n"
+        "# ---\n"
+        "A,B\n1,2\n"
+    )
+    artifacts = {a["path"]: a for a in analytics.scan_artifacts(tmp_path)}
+    assert artifacts["mystery.png"]["image_class"] == "image"  # unknown class
+    assert artifacts["mystery.png"]["caption"] == "Brand-new chart, described by its text file."
+    assert artifacts["plain.png"]["caption"] == "Plain chart, described by its text file."
+    assert "mystery.txt" not in artifacts and "plain.txt" not in artifacts
+
+    # Old single-meeting outputs (no description header) still map by name.
+    assert artifact_caption(
+        "contributions_per_WI_TDoc_List_Meeting_SA3#125.xlsx.png", "image"
+    )[0] == "single-wi"
+    assert artifact_caption(
+        "contributions_per_agenda_TDoc_List_Meeting_SA3#125.png", "image"
+    )[0] == "single-agenda"
+
+
+def test_served_runs_repair_generic_captions_from_sidecars(tmp_path):
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    manifest = analytics.run_now(config, slug, "sa3.plot", PLOT_PARAMS)
+    run_dir = run_path(config, slug, manifest["id"])
+    client = create_app(config).test_client()
+
+    def served_chart():
+        runs = client.get("/analytics/runs").get_json()
+        run = next(r for r in runs if r["id"] == manifest["id"])
+        return next(a for a in run["artifacts"] if a["path"] == "chart.png"), run
+
+    # Simulate a manifest cached before sidecar pairing existed: generic
+    # caption stored, description/meta/sidecar absent, .txt listed separately.
+    stored = json.loads((run_dir / "manifest.json").read_text())
+    for artifact in stored["artifacts"]:
+        if artifact["path"] == "chart.png":
+            artifact.pop("description", None)
+            artifact.pop("meta", None)
+            artifact.pop("sidecar", None)
+            artifact["image_class"] = "image"
+            artifact["caption"] = (
+                "A chart image produced by a statistics run. Open it to "
+                "inspect the axes, legend and values at full size."
+            )
+    stored["artifacts"].append(
+        {"name": "chart.txt", "path": "chart.txt", "kind": "text",
+         "size": 10, "title": "Chart"}
+    )
+    (run_dir / "manifest.json").write_text(json.dumps(stored))
+    chart, run = served_chart()
+    assert chart["description"] == "Total contributions per meeting."
+    assert chart["caption"] == "Total contributions per meeting."
+    assert chart["sidecar"]["path"] == "chart.txt"
+    assert all(a["path"] != "chart.txt" for a in run["artifacts"])
+
+    # Already paired, but the caption stayed generic while the specific
+    # sidecar description was stored alongside it.
+    for artifact in stored["artifacts"]:
+        if artifact["path"] == "chart.png":
+            artifact["description"] = "Total contributions per meeting."
+            artifact["caption"] = (
+                "A chart image produced by a statistics run. Open it to "
+                "inspect the axes, legend and values at full size."
+            )
+    stored["artifacts"] = [a for a in stored["artifacts"] if a["path"] != "chart.txt"]
+    (run_dir / "manifest.json").write_text(json.dumps(stored))
+    chart, _run = served_chart()
+    assert chart["caption"] == "Total contributions per meeting."
+
+
 def test_preview_is_a_dialog_with_captions(tmp_path):
     config = make_config(tmp_path)
     body = create_app(config).test_client().get("/analytics").get_data(as_text=True)

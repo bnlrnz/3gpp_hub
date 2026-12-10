@@ -208,8 +208,11 @@ def _pair_sidecars(artifacts: list[dict], meta_by_path: dict) -> list[dict]:
     names it via ``image_file`` or when both files share the same stem
     (``chart.png`` / ``chart.txt``).  The image artifact gains ``sidecar``
     (for the download link), ``description`` and the header ``meta`` from
-    the sidecar, and ``image_class``/``caption`` are refined from the
-    header's ``chart_class`` when present.  Unpaired files are kept as-is.
+    the sidecar, and ``image_class`` refined from the header's
+    ``chart_class`` when present.  A sidecar ``description``, when
+    present, also becomes the artifact ``caption`` so charts never fall
+    back to the generic kind caption when their text file describes them.
+    Unpaired files are kept as-is.
     """
     images = [item for item in artifacts if item.get("kind") == "image"]
 
@@ -243,8 +246,6 @@ def _pair_sidecars(artifacts: list[dict], meta_by_path: dict) -> list[dict]:
             "path": artifact.get("path"),
         }
         if meta:
-            if meta.get("description"):
-                target["description"] = meta["description"]
             # "meetings" is a long semicolon list; count/first/last carry the
             # same information compactly. Cap values to bound manifest size.
             target["meta"] = {
@@ -257,6 +258,12 @@ def _pair_sidecars(artifacts: list[dict], meta_by_path: dict) -> list[dict]:
                 if caption:
                     target["image_class"] = class_id
                     target["caption"] = caption
+            if meta.get("description"):
+                # The sidecar's own description is the most specific text
+                # for this chart; it wins over the generic filename/class
+                # caption above (which may be a kind fallback).
+                target["description"] = meta["description"]
+                target["caption"] = meta["description"]
     return kept
 
 
@@ -292,6 +299,78 @@ def scan_artifacts(directory: Path) -> list[dict]:
         if kind == "text" and path.name.lower().endswith(".txt"):
             meta_by_path[relative.as_posix()] = _parse_sidecar_header(path)
     return _pair_sidecars(artifacts, meta_by_path)
+
+
+def _artifacts_base(config, run: dict) -> Path:
+    if run.get("imported"):
+        return _imported_dir(config, run.get("tool_slug") or "")
+    return (
+        _runs_dir(config, run.get("tool_slug") or "")
+        / (run.get("id") or "")
+        / "artifacts"
+    )
+
+
+def _read_sidecar_meta(base: Path, relative: str) -> dict:
+    """Parse a sidecar header under ``base``; ``{}`` when unreadable/unsafe."""
+    if not relative:
+        return {}
+    try:
+        target = (base / relative).resolve()
+        target.relative_to(base.resolve())
+    except (OSError, ValueError):
+        return {}
+    return _parse_sidecar_header(target)
+
+
+def _refresh_sidecars(config, run: dict) -> dict:
+    """Return a copy of ``run`` with sidecar pairings/descriptions refreshed.
+
+    Manifests cached before pairing existed (or before a sidecar
+    description was promoted to ``caption``) are re-paired from the text
+    files still on disk, so served charts show the description written
+    next to them instead of a generic kind caption.  Idempotent for
+    manifests that were already paired correctly.
+    """
+    artifacts = [dict(item) for item in run.get("artifacts") or []]
+    if not artifacts:
+        return {**run, "artifacts": artifacts}
+    base = _artifacts_base(config, run)
+    meta_by_path: dict[str, dict] = {}
+    for item in artifacts:
+        if item.get("kind") == "text" and (item.get("name") or "").lower().endswith(".txt"):
+            path = item.get("path") or ""
+            meta_by_path[path] = _read_sidecar_meta(base, path)
+        elif item.get("kind") == "image" and item.get("sidecar"):
+            path = item["sidecar"].get("path") or ""
+            if path and path not in meta_by_path:
+                meta_by_path[path] = _read_sidecar_meta(base, path)
+    paired = _pair_sidecars(artifacts, meta_by_path)
+    for item in paired:
+        if not item.get("description") and item.get("sidecar"):
+            meta = meta_by_path.get(item["sidecar"].get("path") or "", {})
+            if meta.get("description"):
+                item["description"] = meta["description"]
+            if meta and not item.get("meta"):
+                item["meta"] = {
+                    key: value[:500]
+                    for key, value in meta.items()
+                    if key != "meetings"
+                }
+        if item.get("description"):
+            item["caption"] = item["description"]
+        elif item.get("caption") and item["caption"] == KIND_CAPTIONS.get(
+            item.get("kind") or "", ""
+        ):
+            # Stored generic fallback from before this filename mapped to
+            # a class (e.g. old single-meeting outputs): re-derive it.
+            class_id, caption = artifact_caption(
+                item.get("name") or item.get("path") or "", item.get("kind")
+            )
+            if caption != item["caption"]:
+                item["image_class"] = class_id
+                item["caption"] = caption
+    return {**run, "artifacts": paired}
 
 
 # -- parameter validation --------------------------------------------------
@@ -781,7 +860,10 @@ def _merged_runs(
     if include_imported:
         items.extend(list_imported(config, tool_slug=tool_slug, kind=kind))
     items.sort(key=_run_order, reverse=True)
-    return items[: max(0, int(limit))]
+    items = items[: max(0, int(limit))]
+    # Re-pair sidecars from disk so runs cached before pairing (or before
+    # descriptions became captions) still show their chart's description.
+    return [_refresh_sidecars(config, run) for run in items]
 
 
 # -- importing pre-existing outputs ---------------------------------------
@@ -912,24 +994,9 @@ def latest_views(config, limit: int = 8, images_only: bool = True) -> list[dict]
     """Flatten the newest cached artifacts for landing-page tiles."""
     views: list[dict] = []
     for run in _merged_runs(config, limit=max(10, int(limit) * 3)):
-        # Pair .txt sidecars with their images (also for manifests cached
-        # before pairing existed), reading headers from the cached files.
-        artifacts = [dict(item) for item in run.get("artifacts") or []]
-        base = (
-            _imported_dir(config, run.get("tool_slug") or "")
-            if run.get("imported")
-            else _runs_dir(config, run.get("tool_slug") or "") / (run.get("id") or "") / "artifacts"
-        )
-        meta_by_path: dict[str, dict] = {}
-        for item in artifacts:
-            if item.get("kind") == "text" and (item.get("name") or "").lower().endswith(".txt"):
-                try:
-                    target = (base / (item.get("path") or "")).resolve()
-                    target.relative_to(base.resolve())
-                except (OSError, ValueError):
-                    continue
-                meta_by_path[item.get("path") or ""] = _parse_sidecar_header(target)
-        for artifact in _pair_sidecars(artifacts, meta_by_path):
+        # _merged_runs already re-paired .txt sidecars with their images
+        # from the cached files; artifacts here carry their descriptions.
+        for artifact in run.get("artifacts") or []:
             if images_only and artifact.get("kind") != "image":
                 continue
             when = (

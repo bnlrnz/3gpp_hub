@@ -321,6 +321,13 @@ def artifact_caption(name: str, kind: str | None = None) -> tuple[str, str]:
     class_id = "-".join(class_tokens or tokens)
     if class_id in ARTIFACT_CAPTIONS:
         return class_id, ARTIFACT_CAPTIONS[class_id]
+    # Single-meeting charts (`stats.py single`): file names embed the
+    # meeting file name, so the normalised stem never matches the class.
+    # Older outputs' sidecars also lack a description header to refine it.
+    if stem.startswith("contributions_per_wi_tdoc_list_meeting"):
+        return "single-wi", ARTIFACT_CAPTIONS["single-wi"]
+    if stem.startswith("contributions_per_agenda_tdoc_list_meeting"):
+        return "single-agenda", ARTIFACT_CAPTIONS["single-agenda"]
     if "edges" in tokens:  # graph-build edge lists (person/org/mobility, ...)
         return "edges", (
             "Graph edge list — one row per link between two nodes: the raw "
