@@ -652,6 +652,14 @@ def _execute(config, tool, recipe: dict, run_dir: Path, manifest: dict) -> None:
         # Stream stdout/stderr into output.log as the command runs so the
         # status endpoint can report progress (tail + files written so
         # far) instead of staying silent until the run finishes.
+        # The tool's data plane (portal cache + country DB) lives in its
+        # data dir, which may be outside the (possibly read-only) code
+        # tree; generation never fetches, it only reads/builds from there.
+        env = {**os.environ}
+        env.setdefault(
+            "GPPSTATS_DATA_DIR",
+            str(Path(tool.data_dir) if getattr(tool, "data_dir", None) else Path(tool.repo)),
+        )
         with (run_dir / "output.log").open("w", encoding="utf-8") as log:
             proc = subprocess.Popen(
                 manifest["command"],
@@ -659,6 +667,7 @@ def _execute(config, tool, recipe: dict, run_dir: Path, manifest: dict) -> None:
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 text=True,
+                env=env,
             )
             try:
                 returncode = proc.wait(timeout=timeout)

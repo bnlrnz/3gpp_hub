@@ -27,13 +27,25 @@ let
     lib.filterAttrs (_: value: value != null) {
       name = tool.name;
       kind = tool.kind;
-      repo = tool.repo;
-      python = tool.python;
+      # Prefer flake packages (3gpp_stats module): the source package's
+      # share dir is the code tree, the python package provides bin/python3.
+      repo = if tool.statsPackage != null then "${tool.statsPackage}/share/3gpp-stats" else tool.repo;
+      python = if tool.pythonPackage != null then "${tool.pythonPackage}/bin/python3" else tool.python;
       data_dir = tool.dataDir;
       output_dir = tool.outputDir;
       timeout = tool.timeout;
     }
   ) cfg.analytics.tools;
+
+  # Writable tool data dirs (meeting spreadsheets, portal cache, country
+  # DB): the hub service must be able to (re)build the country DB there.
+  analyticsDataDirs = lib.unique (
+    lib.filter (dir: dir != null) (map (tool: tool.dataDir) cfg.analytics.tools)
+  );
+
+  # The single-tool stats data dir doubles as the gpp_stats data plane
+  # (GPPSTATS_DATA_DIR/cache/db); see services.3gpp-stats in 3gpp_stats.
+  statsDataDir = lib.findFirst (_: true) null analyticsDataDirs;
 
   actions = lib.mapAttrs (
     _: action:
@@ -122,11 +134,15 @@ let
     };
   };
 
-  environment = lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnvironment
+  environment =
+    lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnvironment
     ++ [
       "HOME=${cfg.stateDir}"
       "HUB_CONFIG=${configFile}"
-    ];
+    ]
+    ++ lib.optional (statsDataDir != null) "GPPSTATS_DATA_DIR=${statsDataDir}"
+    ++ lib.optional (statsDataDir != null) "GPPSTATS_RAW_DIR=${statsDataDir}/cache"
+    ++ lib.optional (statsDataDir != null) "GPPSTATS_DB=${statsDataDir}/db/3gpp.sqlite";
 
   serviceConfig = {
     User = cfg.user;
@@ -139,7 +155,7 @@ let
     PrivateTmp = true;
     ProtectHome = true;
     ProtectSystem = "full";
-    ReadWritePaths = [ cfg.stateDir ] ++ cfg.extraReadWritePaths;
+    ReadWritePaths = [ cfg.stateDir ] ++ analyticsDataDirs ++ cfg.extraReadWritePaths;
     Environment = environment;
   }
   // lib.optionalAttrs (cfg.environmentFile != null) {
@@ -426,8 +442,28 @@ in
                 description = "Statistics project driving this tool (3gpp_stats, incl. the merged gpp_stats package).";
               };
               repo = lib.mkOption {
-                type = lib.types.str;
-                description = "Checkout directory of the statistics project.";
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Checkout directory of the statistics project (containing stats.py). Required unless statsPackage is set.";
+              };
+              statsPackage = lib.mkOption {
+                type = lib.types.nullOr lib.types.package;
+                default = null;
+                description = ''
+                  3gpp_stats source package from its flake
+                  (3gpp_stats.packages.<system>.stats). When set, repo is
+                  derived as <statsPackage>/share/3gpp-stats and the
+                  checkout is read-only in the Nix store.
+                '';
+              };
+              pythonPackage = lib.mkOption {
+                type = lib.types.nullOr lib.types.package;
+                default = null;
+                description = ''
+                  Python environment package with the project's dependencies
+                  (3gpp_stats.packages.<system>.default). When set, python
+                  is derived as <pythonPackage>/bin/python3.
+                '';
               };
               python = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;
@@ -437,7 +473,7 @@ in
               dataDir = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;
                 default = null;
-                description = "Directory containing meeting spreadsheets and meetings.toml.";
+                description = "Writable directory containing meeting spreadsheets, meetings.toml, portal cache/ and country DB (db/3gpp.sqlite). Managed by services.3gpp-stats in the 3gpp_stats flake.";
               };
               outputDir = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;
@@ -613,7 +649,11 @@ in
       ++ lib.mapAttrsToList (name: action: {
         assertion = action.type != "job" || (action.job != null && builtins.hasAttr action.job cfg.jobs);
         message = "services.3gpp-hub.actions.${name}: job actions need an existing job id.";
-      }) cfg.actions;
+      }) cfg.actions
+      ++ map (tool: {
+        assertion = tool.repo != null || tool.statsPackage != null;
+        message = "services.3gpp-hub.analytics.tools.${tool.name}: set repo or statsPackage (3gpp_stats flake source package).";
+      }) cfg.analytics.tools;
 
     users.users.${cfg.user} = lib.mkIf cfg.createUser {
       isSystemUser = true;

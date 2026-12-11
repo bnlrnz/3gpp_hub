@@ -21,6 +21,7 @@ from hub.config import Analytics, AnalyticsTool, Auth, Config, Notify
 from hub.web import create_app
 
 SA3_SCRIPT = r"""
+import os
 import sys
 from pathlib import Path
 
@@ -108,6 +109,7 @@ elif command == "countries":
     )
     (out / "country_attendance_timeline_f2f.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
     (out / "country_shares_timeline_f2f.gif").write_bytes(b"GIF89a" + b"\x00" * 8)
+    (out / "data_dir_env.txt").write_text(os.environ.get("GPPSTATS_DATA_DIR", ""))
 else:
     raise SystemExit(f"unknown command {command}")
 print("ok")
@@ -1011,3 +1013,17 @@ def test_page_has_no_tool_selection(tmp_path):
     js = Path(analytics.__file__).parent.joinpath("static/analytics.js").read_text()
     assert "tool-select" not in js
     assert "download-visible" in js
+
+
+def test_run_passes_tool_data_dir_as_gppstats_data_dir(tmp_path, monkeypatch):
+    monkeypatch.delenv("GPPSTATS_DATA_DIR", raising=False)
+    config = make_config(tmp_path)
+    manifest = analytics.run_now(config, "sa3-contributions", "sa3.countries", {})
+    assert manifest["status"] == "ok", manifest.get("error")
+    env_file = (
+        run_path(config, "sa3-contributions", manifest["id"])
+        / "artifacts"
+        / "data_dir_env.txt"
+    )
+    # make_config points data_dir at the tool repo.
+    assert env_file.read_text() == str(config.analytics.tools[0].data_dir)

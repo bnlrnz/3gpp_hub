@@ -157,7 +157,7 @@ nix flake check
   modules = [
     ../../modules/services/3gpp_hub.nix   # or import the module directly
     ({ ... }: {
-      services.3gpp-hub = {
+      services."3gpp-hub" = {
         enable = true;
         port = 8091;
         apps = [
@@ -181,6 +181,68 @@ nix flake check
   ];
 }
 ```
+
+For analytics, pair the hub module with the `3gpp_stats` flake's NixOS
+module (`services.3gpp-stats`), which owns the tool's writable data plane
+(spreadsheets, portal cache, country DB) and can refresh the portal
+snapshots on a timer using sops-provided credential files. The hub tool
+then refers to the stats flake packages instead of a checkout path:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    "3gpp-hub".url = "github:bnlrnz/3gpp_hub";
+    "3gpp-stats".url = "github:bnlrnz/3gpp_stats";
+  };
+
+  outputs = { nixpkgs, ... }@inputs: {
+    nixosConfigurations.host = nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs; };
+      modules = [
+        inputs.3gpp-hub.nixosModules.default
+        inputs.3gpp-stats.nixosModules.default
+        ({ config, inputs, pkgs, ... }: {
+          services."3gpp-stats" = {
+            enable = true;
+            # Share the hub user so generation can rebuild the country DB.
+            user = "3gpp-hub";
+            group = "3gpp-hub";
+            createUser = false;
+            createGroup = false;
+            dataDir = "/var/lib/3gpp-stats";
+            portal = {
+              usernameFile = config.sops.secrets.gppstats-username.path;
+              passwordFile = config.sops.secrets.gppstats-password.path;
+            };
+            fetch.enable = true;
+          };
+          services."3gpp-hub" = {
+            enable = true;
+            analytics = {
+              enable = true;
+              tools = [{
+                name = "SA3 contributions";
+                kind = "sa3_stats";
+                statsPackage = inputs.3gpp-stats.packages.${pkgs.stdenv.hostPlatform.system}.stats;
+                pythonPackage = inputs.3gpp-stats.packages.${pkgs.stdenv.hostPlatform.system}.default;
+                dataDir = "/var/lib/3gpp-stats";
+                timeout = 1800;
+              }];
+            };
+          };
+        })
+      ];
+    };
+  };
+}
+```
+
+Seed the meeting spreadsheets (`TDoc_List_Meeting_*.xlsx`) into the stats
+`dataDir` once — neither module fetches them; the stats fetch timer only
+refreshes the portal participants/meetings snapshots and rebuilds the
+country DB. Generation (`stats.py plot|animate|all|countries`) never
+fetches portal data.
 
 The module generates `config.toml` from Nix options, creates the system user
 and state directory, and installs the service plus the daily timer. Secrets stay
