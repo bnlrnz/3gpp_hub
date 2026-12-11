@@ -73,9 +73,6 @@
   <div id="analytics" class="analytics-layout" data-can-generate="{{ 'true' if operator else 'false' }}">
     <section class="card">
       <div class="toolbar">
-        <label class="field" id="tool-field" {% if tools | length <= 1 %}hidden{% endif %}>Tool
-          <select id="tool-select"></select>
-        </label>
         <label class="field">Recipe
           <select id="recipe-select"></select>
         </label>
@@ -97,6 +94,10 @@
         <div>
           <div class="label">Categories</div>
           <div id="category-filters" class="chips"></div>
+        </div>
+        <div>
+          <div class="label">&nbsp;</div>
+          <button id="download-visible-button" type="button" disabled>Download visible</button>
         </div>
       </div>
       <div id="gallery" class="gallery"></div>

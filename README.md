@@ -78,7 +78,15 @@ Feature pages:
   a watchlist for notification filtering. `/changes` remains as a legacy
   deep link to the feed alone.
 - `/analytics` — cached, parameterised chart/animation/data runs from
-  `3gpp_stats` (incl. the merged attendance/country charts). See `docs/ANALYTICS.md`.
+  `3gpp_stats` (incl. the merged attendance/country charts). There is a
+  single statistics tool, so no tool selection is shown: the “Everything”
+  recipe (`stats.py all`) renders static charts, timeline GIFs and country
+  charts in one call, and a dedicated “Country & attendance charts” recipe
+  (`stats.py countries`) renders only the country charts, optionally
+  restricted with `--start`/`--end` dates. The gallery filters are semantic
+  categories (static/timelines/tables/topics), and “Download visible”
+  bundles the currently shown views (with `.txt` sidecars) into a
+  timestamped zip. See `docs/ANALYTICS.md`.
 
 ## SCAS updates
 

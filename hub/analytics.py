@@ -1,7 +1,10 @@
 """Cached analytics runs for the two statistics projects.
 
-Every run is an immutable directory under ``config.analytics.cache_dir`` with a
-``manifest.json`` and an ``artifacts/`` tree.  Commands are built from the
+Every run is a directory under ``config.analytics.cache_dir`` with a
+``manifest.json`` and an ``artifacts/`` tree.  The run id is a hash of recipe
++ params (no timestamp): regenerating the same recipe with the same params
+overwrites the previous run in place.  The timestamp lives only in the
+manifest metadata (``created_at``/``finished_at``).  Commands are built from the
 declarative recipes in :mod:`hub.analytics_spec`; no user value is ever handed
 to a shell.
 """
@@ -9,6 +12,7 @@ to a shell.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -16,6 +20,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -26,6 +31,7 @@ from flask import (
     jsonify,
     render_template,
     request,
+    send_file,
     send_from_directory,
 )
 from werkzeug.exceptions import NotFound
@@ -89,10 +95,6 @@ __all__ = [
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
-
-
-def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def slugify(name: str) -> str:
@@ -496,6 +498,17 @@ def validate_params(recipe: dict, raw: dict | None) -> dict:
     if recipe["id"] == "sa3.animate":
         if params.get("last") is not None and (params.get("from") or params.get("to")):
             raise ValueError("last cannot be combined with from/to")
+    range_params = {
+        "sa3.countries": ("start", "end"),
+        "sa3.all": ("countries_start", "countries_end"),
+    }.get(recipe["id"])
+    if range_params:
+        start_name, end_name = range_params
+        start, end = params.get(start_name), params.get(end_name)
+        if bool(start) != bool(end):
+            raise ValueError(f"{start_name} and {end_name} must be given together")
+        if start and end and start > end:
+            raise ValueError(f"{start_name} must not be after {end_name}")
     return params
 
 
@@ -575,24 +588,28 @@ def _param_hash(recipe_id: str, params: dict) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:8]
 
 
-def _new_run_id(runs_dir: Path, recipe_id: str, params: dict) -> str:
-    stamp = _stamp()
-    base = f"{stamp}-{_param_hash(recipe_id, params)}"
-    candidate = base
-    counter = 0
-    while (runs_dir / candidate).exists():
-        counter += 1
-        digest = hashlib.sha256(f"{base}:{counter}".encode()).hexdigest()[:8]
-        candidate = f"{stamp}-{digest}"
-    return candidate
+def _run_id_for(recipe_id: str, params: dict) -> str:
+    """Deterministic run id: hash of recipe + params, no timestamp.
+
+    Regenerating with the same recipe/params reuses (and overwrites)
+    the same run directory; the timestamp is kept only in the
+    manifest's ``created_at``/``finished_at`` metadata.  Per-tool run
+    locking (see ``run_now``/``start_run``) serialises runs, so reuse
+    cannot collide with an in-flight run.
+    """
+    return _param_hash(recipe_id, params)
 
 
 def _prepare(config, tool, tool_slug: str, recipe: dict, raw_params):
     params = validate_params(recipe, raw_params)
     runs_dir = _runs_dir(config, tool_slug)
     runs_dir.mkdir(parents=True, exist_ok=True)
-    run_id = _new_run_id(runs_dir, recipe["id"], params)
+    run_id = _run_id_for(recipe["id"], params)
     run_dir = runs_dir / run_id
+    if run_dir.exists():
+        # Same recipe + params as a previous run: overwrite in place
+        # (caller holds the per-tool lock, so no run is in flight here).
+        shutil.rmtree(run_dir)
     artifacts_dir = run_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     command = build_command(tool, recipe, params, artifacts_dir)
@@ -653,6 +670,17 @@ def _execute(config, tool, recipe: dict, run_dir: Path, manifest: dict) -> None:
             raise RuntimeError(
                 f"command exited with {returncode}:\n{_tail(_output_tail(run_dir))}"
             )
+        # Some recipes only warn (exit 0) when a required step failed
+        # upstream (stats.py all swallows country-chart errors); treat the
+        # warning as a failed run so partial results are never cached as ok.
+        full_output = _output_tail(run_dir, 1 << 20)
+        for marker in recipe.get("fail_on") or []:
+            if marker in full_output:
+                line = next(
+                    (item for item in full_output.splitlines() if marker in item),
+                    marker,
+                )
+                raise RuntimeError(f"upstream reported a failed step: {line}")
         output = recipe.get("output") or {}
         if output.get("stdout"):
             (artifacts_dir / output["stdout"]).write_text(_output_tail(run_dir, 1 << 62))
@@ -1211,6 +1239,106 @@ def runs():
             kind=request.args.get("kind") or None,
             include_imported=include_imported,
         )
+    )
+
+
+MAX_BUNDLE_ITEMS = 200
+
+
+def _artifact_file(config, tool_slug: str, run_id: str, name: str) -> Path | None:
+    """Resolve one artifact file for bundling; None when unsafe/missing."""
+    if not _safe(tool_slug) or not _safe(run_id) or not name:
+        return None
+    if run_id == "imported":
+        base = _imported_dir(config, tool_slug)
+    else:
+        if get_run(config, tool_slug, run_id) is None:
+            return None
+        base = _runs_dir(config, tool_slug) / run_id / "artifacts"
+    try:
+        target = (base / name).resolve()
+        target.relative_to(base.resolve())
+    except (OSError, ValueError):
+        return None
+    return target if target.is_file() else None
+
+
+def _run_manifest_for(config, tool_slug: str, run_id: str) -> dict | None:
+    if run_id == "imported":
+        return _read_manifest(_imported_dir(config, tool_slug) / "manifest.json")
+    return get_run(config, tool_slug, run_id)
+
+
+def bundle_visible(config, items: list[dict]) -> io.BytesIO:
+    """Zip the requested artifacts (plus their .txt sidecars) into memory.
+
+    Unsafe or missing entries are skipped.  Duplicate archive names (same
+    relative path in several runs) are disambiguated with the run id.
+    """
+    buffer = io.BytesIO()
+    used: set[str] = set()
+    added = 0
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for item in items[:MAX_BUNDLE_ITEMS]:
+            if not isinstance(item, dict):
+                continue
+            tool_slug = str(item.get("tool_slug") or "")
+            run_id = str(item.get("run_id") or "")
+            name = str(item.get("path") or "")
+            files = [(name, run_id)]
+            manifest = _run_manifest_for(config, tool_slug, run_id)
+            artifact = next(
+                (
+                    entry
+                    for entry in (manifest or {}).get("artifacts") or []
+                    if (entry.get("path") or entry.get("name")) == name
+                ),
+                None,
+            )
+            sidecar = (artifact or {}).get("sidecar") or {}
+            if sidecar.get("path"):
+                files.append((sidecar["path"], run_id))
+            for relative, owner in files:
+                source = _artifact_file(config, tool_slug, run_id, relative)
+                if source is None:
+                    continue
+                arcname = relative
+                if arcname in used:
+                    arcname = f"{owner}/{relative}"
+                counter = 2
+                base_arcname = arcname
+                while arcname in used:
+                    arcname = f"{base_arcname}-{counter}"
+                    counter += 1
+                used.add(arcname)
+                archive.write(source, arcname)
+                added += 1
+    if not added:
+        raise ValueError("no downloadable files among the visible views")
+    buffer.seek(0)
+    return buffer
+
+
+@bp.post("/analytics/download-visible")
+def download_visible():
+    config = current_app.config["HUB"]
+    auth.require_csrf()
+    if not (config.analytics.enabled and config.analytics.tools):
+        return jsonify({"error": "analytics is disabled"}), 400
+    payload = request.get_json(silent=True) or {}
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        return jsonify({"error": "items list is required"}), 400
+    try:
+        buffer = bundle_visible(config, items)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return send_file(
+        buffer,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=f"analytics-{stamp}.zip",
     )
 
 

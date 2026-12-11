@@ -12,7 +12,6 @@
   const state = {
     data: { tools: [], runs: [] },
     allRuns: [],
-    toolSlug: null,
     recipeId: null,
     filters: { categories: new Set() },
     pollTimer: null,
@@ -23,8 +22,8 @@
   };
 
   const els = {
-    toolSelect: document.getElementById("tool-select"),
     recipeSelect: document.getElementById("recipe-select"),
+    downloadVisible: document.getElementById("download-visible-button"),
     controls: document.getElementById("param-controls"),
     note: document.getElementById("recipe-note"),
     generate: document.getElementById("generate-button"),
@@ -35,7 +34,6 @@
     gallery: document.getElementById("gallery"),
     empty: document.getElementById("gallery-empty"),
     categoryFilters: document.getElementById("category-filters"),
-    toolField: document.getElementById("tool-field"),
     previewDialog: document.getElementById("preview-dialog"),
     previewTitle: document.getElementById("preview-title"),
     previewMeta: document.getElementById("preview-meta"),
@@ -74,8 +72,10 @@
     return node;
   }
 
+  // One statistics tool produces every chart family (stats, animations,
+  // countries), so there is no tool selection any more.
   function currentTool() {
-    return (state.data.tools || []).find((tool) => tool.slug === state.toolSlug) || null;
+    return (state.data.tools || [])[0] || null;
   }
 
   function currentRecipe() {
@@ -251,20 +251,6 @@
   }
 
   // -- controls ----------------------------------------------------------
-
-  function renderTools() {
-    if (!els.toolSelect) return;
-    els.toolSelect.replaceChildren();
-    const tools = state.data.tools || [];
-    for (const tool of tools) {
-      els.toolSelect.append(h("option", { value: tool.slug, text: tool.name }));
-    }
-    if (tools.length) {
-      state.toolSlug = tools[0].slug;
-      els.toolSelect.value = state.toolSlug;
-    }
-    if (els.toolField) els.toolField.hidden = tools.length <= 1;
-  }
 
   function renderRecipeOptions() {
     const tool = currentTool();
@@ -696,6 +682,52 @@
     entries.slice(0, 200).forEach((entry, index) => {
       els.gallery.append(buildTile(entry.run, entry.artifact, index));
     });
+    if (els.downloadVisible) {
+      const count = Math.min(entries.length, 200);
+      els.downloadVisible.disabled = count === 0;
+      els.downloadVisible.textContent =
+        count > 0 ? `Download visible (${count})` : "Download visible";
+    }
+  }
+
+  // Bundle every currently visible tile (plus each image's .txt sidecar,
+  // resolved server-side) into one timestamped zip.
+  async function downloadVisible() {
+    const items = (state.visibleEntries || []).slice(0, 200).map((entry) => ({
+      tool_slug: entry.run.tool_slug,
+      run_id: entry.run.imported ? "imported" : entry.run.id,
+      path: entry.artifact.path || entry.artifact.name,
+    }));
+    if (!items.length) return;
+    hideError();
+    const button = els.downloadVisible;
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch("/analytics/download-visible", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({ items }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `HTTP ${response.status}`);
+      }
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="?([^";]+)"?/);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = (match && match[1]) || "analytics.zip";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      showError(`Could not bundle visible views: ${error}`);
+    } finally {
+      if (button) button.disabled = !(state.visibleEntries || []).length;
+    }
   }
 
   async function loadRuns() {
@@ -1062,16 +1094,12 @@
       els.generate.title = "Operator login required";
       setStatus("View only", "info", "Log in to generate new views.");
     }
-    renderTools();
     renderRecipeOptions();
     renderFilters();
     renderGallery();
 
-    if (els.toolSelect) {
-      els.toolSelect.addEventListener("change", () => {
-        state.toolSlug = els.toolSelect.value;
-        renderRecipeOptions();
-      });
+    if (els.downloadVisible) {
+      els.downloadVisible.addEventListener("click", downloadVisible);
     }
     els.recipeSelect.addEventListener("change", () => {
       state.recipeId = els.recipeSelect.value;

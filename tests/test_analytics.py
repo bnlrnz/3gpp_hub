@@ -80,9 +80,34 @@ elif command in ("plot", "single", "all"):
     )
     (out / "data.csv").write_text("meeting,count\nSA3#1,10\n")
     (out / "notes.txt").write_text("hello analytics\n")
+    if command == "all" and "--skip-countries" not in args:
+        (out / "country_shares.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+        (out / "country_shares.txt").write_text(
+            "# chart_class: country_shares\n"
+            "# description: Delegate share by country.\n"
+            "# image_file: country_shares.png\n"
+            "# ---\n"
+            "Country,Share\nDE,10\n"
+        )
     nested = out / "nested"
     nested.mkdir(exist_ok=True)
     (nested / "detail.md").write_text("# detail\n")
+elif command == "countries":
+    if ("--start" in args) != ("--end" in args):
+        print("error: --start and --end must be given together", file=sys.stderr)
+        raise SystemExit(2)
+    out = Path(opt("--output-dir", "."))
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "country_shares.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+    (out / "country_shares.txt").write_text(
+        "# chart_class: country_shares\n"
+        "# description: Delegate share by country.\n"
+        "# image_file: country_shares.png\n"
+        "# ---\n"
+        "Country,Share\nDE,10\n"
+    )
+    (out / "country_attendance_timeline_f2f.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+    (out / "country_shares_timeline_f2f.gif").write_bytes(b"GIF89a" + b"\x00" * 8)
 else:
     raise SystemExit(f"unknown command {command}")
 print("ok")
@@ -172,7 +197,7 @@ def test_run_now_creates_manifest_and_artifacts(tmp_path):
 
     run_dir = run_path(config, slug, manifest["id"])
     assert (run_dir / "manifest.json").is_file()
-    assert re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{8}", manifest["id"])
+    assert re.fullmatch(r"[0-9a-f]{8}", manifest["id"])
 
     command = manifest["command"]
     assert command[1] == "stats.py"
@@ -203,6 +228,24 @@ def test_run_now_creates_manifest_and_artifacts(tmp_path):
     assert analytics.get_run(config, slug, "../escape") is None
     runs = analytics.list_runs(config, tool_slug=slug)
     assert [run["id"] for run in runs] == [manifest["id"]]
+
+
+def test_rerun_same_params_overwrites_same_run_dir(tmp_path):
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    first = analytics.run_now(config, slug, "sa3.plot", PLOT_PARAMS)
+    run_dir = run_path(config, slug, first["id"])
+    stale = run_dir / "artifacts" / "stale.png"
+    stale.write_bytes(b"\x89PNG")
+
+    second = analytics.run_now(config, slug, "sa3.plot", PLOT_PARAMS)
+
+    # Deterministic id (params hash, no timestamp): same dir, overwritten.
+    assert second["id"] == first["id"]
+    assert not stale.exists()
+    runs_dir = run_dir.parent
+    assert [p.name for p in runs_dir.iterdir() if p.is_dir()] == [first["id"]]
+    assert analytics.get_run(config, slug, first["id"])["id"] == first["id"]
 
 
 def test_run_streams_output_log_and_status_reports_progress(tmp_path):
@@ -842,3 +885,129 @@ def test_payload_categories_and_tags(tmp_path):
     assert "category-filters" in js
     assert "tool-filters" not in js and "kind-filters" not in js
     assert '"sa3.all"' in js  # default recipe
+
+
+def test_countries_recipe_range_validation_and_flags(tmp_path):
+    config = make_config(tmp_path)
+    tool = config.analytics.tools[0]
+    out = tmp_path / "artifacts"
+
+    recipe = get_recipe("sa3.countries")
+    params = analytics.validate_params(
+        recipe,
+        {"start": "2025-01-01", "end": "2025-12-31", "grain": "month"},
+    )
+    argv = analytics.build_command(tool, recipe, params, out)
+    assert argv[2] == "countries"
+    assert argv[argv.index("--start") + 1] == "2025-01-01"
+    assert argv[argv.index("--end") + 1] == "2025-12-31"
+    assert argv[argv.index("--grain") + 1] == "month"
+    assert argv[argv.index("--output-dir") + 1] == str(out)
+
+    with pytest.raises(ValueError, match="together"):
+        analytics.validate_params(recipe, {"start": "2025-01-01"})
+    with pytest.raises(ValueError, match="must not be after"):
+        analytics.validate_params(recipe, {"start": "2026-01-01", "end": "2025-01-01"})
+    with pytest.raises(ValueError, match="start"):
+        analytics.validate_params(recipe, {"start": "Jan 2025", "end": "2025-12-31"})
+
+
+def test_all_recipe_passes_countries_range(tmp_path):
+    config = make_config(tmp_path)
+    tool = config.analytics.tools[0]
+    recipe = get_recipe("sa3.all")
+    params = analytics.validate_params(
+        recipe, {"countries_start": "2024-01-01", "countries_end": "2024-12-31"}
+    )
+    argv = analytics.build_command(tool, recipe, params, tmp_path / "out")
+    assert "--skip-countries" not in argv
+    assert argv[argv.index("--countries-start") + 1] == "2024-01-01"
+    assert argv[argv.index("--countries-end") + 1] == "2024-12-31"
+    with pytest.raises(ValueError, match="together"):
+        analytics.validate_params(recipe, {"countries_end": "2024-12-31"})
+
+
+def test_run_now_countries_and_all_include_country_artifacts(tmp_path):
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    manifest = analytics.run_now(
+        config,
+        slug,
+        "sa3.countries",
+        {"start": "2025-01-01", "end": "2025-12-31"},
+    )
+    assert manifest["status"] == "ok", manifest.get("error")
+    paths = {a["path"] for a in manifest["artifacts"]}
+    assert "country_shares.png" in paths
+    assert "country_attendance_timeline_f2f.png" in paths
+    assert "country_shares_timeline_f2f.gif" in paths
+
+    manifest = analytics.run_now(config, slug, "sa3.all", {})
+    assert manifest["status"] == "ok", manifest.get("error")
+    paths = {a["path"] for a in manifest["artifacts"]}
+    # One `all` call must refresh the country charts alongside the SA3 ones.
+    assert "country_shares.png" in paths
+    assert "chart.png" in paths
+
+
+def test_all_run_fails_when_upstream_skips_countries(tmp_path):
+    config = make_config(tmp_path)
+    script = config.analytics.tools[0].repo / "stats.py"
+    script.write_text(
+        "import sys\n"
+        "print('warning: attendance/country charts skipped: boom', file=sys.stderr)\n"
+    )
+    manifest = analytics.run_now(config, "sa3-contributions", "sa3.all", {})
+    assert manifest["status"] == "failed"
+    assert "attendance/country charts skipped" in manifest["error"]
+
+
+def test_download_visible_bundles_files_and_sidecars(tmp_path):
+    import io
+    import zipfile
+
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    manifest = analytics.run_now(config, slug, "sa3.plot", PLOT_PARAMS)
+    client = create_app(config).test_client()
+    headers = login(client)
+
+    response = client.post(
+        "/analytics/download-visible",
+        headers=headers,
+        json={
+            "items": [
+                {"tool_slug": slug, "run_id": manifest["id"], "path": "chart.png"},
+                {"tool_slug": slug, "run_id": manifest["id"], "path": "data.csv"},
+                {"tool_slug": slug, "run_id": manifest["id"], "path": "../manifest.json"},
+                {"tool_slug": slug, "run_id": manifest["id"], "path": "missing.png"},
+            ]
+        },
+    )
+    assert response.status_code == 200, response.get_data(as_text=True)
+    disposition = response.headers["Content-Disposition"]
+    assert re.search(r'filename="?analytics-\d{8}T\d{6}Z\.zip"?', disposition)
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        names = archive.namelist()
+    assert "chart.png" in names
+    assert "chart.txt" in names  # sidecar bundled with its image
+    assert "data.csv" in names
+    assert not any("manifest" in name for name in names)
+
+    empty = client.post(
+        "/analytics/download-visible",
+        headers=headers,
+        json={"items": [{"tool_slug": slug, "run_id": manifest["id"], "path": "../x"}]},
+    )
+    assert empty.status_code == 400
+
+
+def test_page_has_no_tool_selection(tmp_path):
+    config = make_config(tmp_path)
+    body = create_app(config).test_client().get("/analytics").get_data(as_text=True)
+    assert 'id="tool-select"' not in body
+    assert 'id="download-visible-button"' in body
+    assert "Download visible" in body
+    js = Path(analytics.__file__).parent.joinpath("static/analytics.js").read_text()
+    assert "tool-select" not in js
+    assert "download-visible" in js

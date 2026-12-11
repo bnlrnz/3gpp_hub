@@ -557,6 +557,30 @@ def _figsize():
     )
 
 
+def _countries_range_params(prefix: str) -> list[dict]:
+    """Start/end date params for the country charts (both or neither)."""
+    return [
+        _param(
+            f"{prefix}start",
+            "From date",
+            default="",
+            flag=f"--{prefix.replace('_', '-')}start" if prefix else "--start",
+            nullable=True,
+            pattern=r"\d{4}-\d{2}-\d{2}",
+            help="Start date YYYY-MM-DD; give both dates or neither.",
+        ),
+        _param(
+            f"{prefix}end",
+            "To date",
+            default="",
+            flag=f"--{prefix.replace('_', '-')}end" if prefix else "--end",
+            nullable=True,
+            pattern=r"\d{4}-\d{2}-\d{2}",
+            help="End date YYYY-MM-DD; give both dates or neither.",
+        ),
+    ]
+
+
 RECIPES: list[dict] = [
     {
         "id": "sa3.plot",
@@ -807,6 +831,64 @@ RECIPES: list[dict] = [
         ],
     },
     {
+        "id": "sa3.countries",
+        "kind": "sa3_stats",
+        "title": "Country & attendance charts",
+        "description": (
+            "Render only the attendance/country pies, timelines, animated "
+            "pies and graph reports (gpp_stats) plus the joined "
+            "contribution charts, optionally restricted to a time range."
+        ),
+        "command": ["countries"],
+        "output": {"dir_flag": "--output-dir"},
+        "params": [
+            *_countries_range_params(""),
+            _param(
+                "presence",
+                "Presence (pies)",
+                type="select",
+                default="confirmed_f2f",
+                choices=["registered", "online", "confirmed", "confirmed_f2f"],
+                flag="--presence",
+                help="Attendance presence filter for the country pies; both timeline variants are always rendered.",
+            ),
+            _param(
+                "grain",
+                "Time grain",
+                type="select",
+                default="quarter",
+                choices=["month", "quarter", "year"],
+                flag="--grain",
+                help="Time bucketing for the country timelines and animations.",
+            ),
+            _param(
+                "basis",
+                "Basis",
+                type="select",
+                default="owner",
+                choices=["owner", "registration"],
+                flag="--basis",
+            ),
+            _param(
+                "version",
+                "Data version",
+                type="slider",
+                default=1,
+                min=1,
+                max=10,
+                step=1,
+                flag="--version",
+            ),
+            _param(
+                "weighted",
+                "Weighted by publications",
+                type="checkbox",
+                default=False,
+                flag="--weighted",
+            ),
+        ],
+    },
+    {
         "id": "sa3.all",
         "kind": "sa3_stats",
         "title": "Everything",
@@ -818,6 +900,9 @@ RECIPES: list[dict] = [
         "warn": "Expensive: renders the full chart set, all animations and the country charts.",
         "command": ["all"],
         "output": {"dir_flag": "--output-dir"},
+        # stats.py all only warns (exit 0) when the country step fails;
+        # fail the hub run instead of silently caching a partial result.
+        "fail_on": ["attendance/country charts skipped"],
         "params": [
             _param(
                 "skip_countries",
@@ -826,6 +911,23 @@ RECIPES: list[dict] = [
                 default=False,
                 flag="--skip-countries",
                 help="Skip the attendance/country (gpp_stats) images and animations.",
+            ),
+            *_countries_range_params("countries_"),
+            _param(
+                "countries_presence",
+                "Country presence (pies)",
+                type="select",
+                default="confirmed_f2f",
+                choices=["registered", "online", "confirmed", "confirmed_f2f"],
+                flag="--countries-presence",
+            ),
+            _param(
+                "countries_grain",
+                "Country time grain",
+                type="select",
+                default="quarter",
+                choices=["month", "quarter", "year"],
+                flag="--countries-grain",
             ),
         ],
     },
