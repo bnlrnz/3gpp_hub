@@ -468,7 +468,21 @@
     }
 
     if (manifest.status === "running") {
-      setStatus(`Running ${manifest.recipe_title || run.recipe_title}`, "running", manifest.id);
+      // Progress: elapsed time, files written so far, and the last line
+      // of the command's streamed output (a stage/step indicator).
+      const started = manifest.created_at ? new Date(manifest.created_at).getTime() : NaN;
+      const elapsed = Number.isFinite(started) ? `${Math.round((Date.now() - started) / 1000)}s` : "";
+      const tailLines = String(manifest.output_tail || "").split("\n").filter((line) => line.trim());
+      let lastLine = tailLines.length ? tailLines[tailLines.length - 1].trim() : "";
+      if (lastLine.length > 120) lastLine = `…${lastLine.slice(-119)}`;
+      const parts = [manifest.id, elapsed];
+      if (manifest.artifacts_sofar) parts.push(`${manifest.artifacts_sofar} file(s) so far`);
+      if (lastLine) parts.push(lastLine);
+      setStatus(
+        `Running ${manifest.recipe_title || run.recipe_title}…`,
+        "running",
+        parts.filter(Boolean).join(" · ")
+      );
       state.pollTimer = setTimeout(() => pollRun(run), 1000);
       return;
     }

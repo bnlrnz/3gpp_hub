@@ -615,32 +615,48 @@ def _prepare(config, tool, tool_slug: str, recipe: dict, raw_params):
     return run_id, run_dir, manifest
 
 
+def _output_tail(run_dir: Path, limit: int = TAIL) -> str:
+    """Last ``limit`` bytes of a run's streamed ``output.log`` (progress)."""
+    try:
+        data = (Path(run_dir) / "output.log").read_bytes()
+    except OSError:
+        return ""
+    return data[-limit:].decode(errors="replace") if limit > 0 else ""
+
+
 def _execute(config, tool, recipe: dict, run_dir: Path, manifest: dict) -> None:
     started = time.monotonic()
     artifacts_dir = run_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+    timeout = max(1, int(tool.timeout))
     try:
-        result = subprocess.run(
-            manifest["command"],
-            cwd=str(tool.repo),
-            timeout=max(1, int(tool.timeout)),
-            capture_output=True,
-            text=True,
-        )
-        combined = (result.stdout or "") + (result.stderr or "")
-        if result.returncode != 0:
+        # Stream stdout/stderr into output.log as the command runs so the
+        # status endpoint can report progress (tail + files written so
+        # far) instead of staying silent until the run finishes.
+        with (run_dir / "output.log").open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                manifest["command"],
+                cwd=str(tool.repo),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise
+        if returncode != 0:
             raise RuntimeError(
-                f"command exited with {result.returncode}:\n{combined[-TAIL:]}"
+                f"command exited with {returncode}:\n{_tail(_output_tail(run_dir))}"
             )
         output = recipe.get("output") or {}
         if output.get("stdout"):
-            (artifacts_dir / output["stdout"]).write_text(result.stdout or "")
-    except subprocess.TimeoutExpired as error:
+            (artifacts_dir / output["stdout"]).write_text(_output_tail(run_dir, 1 << 62))
+    except subprocess.TimeoutExpired:
         manifest["status"] = "failed"
-        manifest["error"] = (
-            f"timed out after {int(tool.timeout)}s\n"
-            f"{_tail(getattr(error, 'stdout', ''))}{_tail(getattr(error, 'stderr', ''))}"
-        )
+        manifest["error"] = f"timed out after {timeout}s\n{_tail(_output_tail(run_dir))}"
     except Exception as error:  # recorded in the manifest, never swallowed
         manifest["status"] = "failed"
         manifest["error"] = str(error)
@@ -1108,6 +1124,16 @@ def status(tool_slug: str, run_id: str):
     manifest = get_run(config, tool_slug, run_id)
     if manifest is None:
         return jsonify({"error": "run not found"}), 404
+    if manifest.get("status") == "running":
+        run_dir = _runs_dir(config, tool_slug) / run_id
+        manifest["output_tail"] = _output_tail(run_dir, 4000)
+        artifacts_dir = run_dir / "artifacts"
+        try:
+            manifest["artifacts_sofar"] = sum(
+                1 for path in artifacts_dir.rglob("*") if path.is_file()
+            )
+        except OSError:
+            manifest["artifacts_sofar"] = 0
     return jsonify(manifest)
 
 

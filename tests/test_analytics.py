@@ -204,6 +204,29 @@ def test_run_now_creates_manifest_and_artifacts(tmp_path):
     assert [run["id"] for run in runs] == [manifest["id"]]
 
 
+def test_run_streams_output_log_and_status_reports_progress(tmp_path):
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    manifest = analytics.run_now(config, slug, "sa3.plot", PLOT_PARAMS)
+    run_dir = run_path(config, slug, manifest["id"])
+    # Subprocess output was streamed to output.log during the run.
+    assert (run_dir / "output.log").read_text().strip() == "ok"
+    assert manifest["status"] == "ok", manifest.get("error")
+
+    # Simulate a still-running run: status reports the streamed tail and
+    # how many artifact files exist so far.
+    stored = json.loads((run_dir / "manifest.json").read_text())
+    stored["status"] = "running"
+    (run_dir / "manifest.json").write_text(json.dumps(stored))
+    (run_dir / "output.log").write_text("rendering meetings\nwriting spec chart\n")
+    (run_dir / "artifacts" / "extra.png").write_bytes(b"\x89PNG")
+    client = create_app(config).test_client()
+    payload = client.get(f"/analytics/status/{slug}/{manifest['id']}").get_json()
+    assert payload["status"] == "running"
+    assert payload["output_tail"].endswith("writing spec chart\n")
+    assert payload["artifacts_sofar"] >= 2  # chart.png + data.csv/notes + extra
+
+
 def test_failed_run_records_output_tail(tmp_path):
     config = make_config(tmp_path)
     manifest = analytics.run_now(
