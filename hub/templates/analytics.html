@@ -27,7 +27,9 @@
   .gallery .tile .thumb-button::after { content: ""; position: absolute; inset: 0; }
   .gallery .tile .data-link { position: absolute; top: .4rem; right: .4rem; z-index: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: .08rem .55rem; font-size: .75rem; text-decoration: none; }
   .gallery .tile .data-link:hover { border-color: var(--accent); }
-  .preview-settings { margin-top: .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: .6rem .75rem; }
+  .preview-settings-details { margin-top: .6rem; }
+  .preview-settings-details summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+  .preview-settings { margin-top: .5rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: .6rem .75rem; }
   .preview-settings dl { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .15rem .9rem; margin: 0; font-size: .82rem; }
   .preview-settings dt { color: var(--muted); }
   .preview-settings dd { margin: 0; overflow-wrap: anywhere; }
@@ -116,7 +118,11 @@
           <button id="preview-close" type="button">Close ✕</button>
         </div>
         <p id="preview-caption" class="preview-caption"></p>
-        <div id="preview-settings" class="preview-settings" hidden></div>
+        <div id="preview-variants" class="chips" hidden></div>
+        <details id="preview-settings-details" class="preview-settings-details" hidden>
+          <summary>Generation settings</summary>
+          <div id="preview-settings" class="preview-settings"></div>
+        </details>
         <div id="preview-body" class="preview-body"></div>
         <div class="preview-foot">
           <button id="preview-prev" type="button">← Previous</button>

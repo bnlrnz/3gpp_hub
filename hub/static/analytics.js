@@ -43,6 +43,8 @@
     previewCaption: document.getElementById("preview-caption"),
     previewBody: document.getElementById("preview-body"),
     previewSettings: document.getElementById("preview-settings"),
+    previewSettingsDetails: document.getElementById("preview-settings-details"),
+    previewVariants: document.getElementById("preview-variants"),
     previewDownload: document.getElementById("preview-download"),
     previewSidecarDownload: document.getElementById("preview-sidecar-download"),
     previewClose: document.getElementById("preview-close"),
@@ -169,6 +171,39 @@
       dir: parts.join("/"),
       stem: base.replace(/\.[^.]*$/, "").toLowerCase(),
     };
+  }
+
+  // Clean/unclean counterparts: upstream names the unclean variant with an
+  // `unclean_` prefix (clean files carry no marker); the sidecar meta, when
+  // present, says the variant explicitly. Both share one core stem.
+  function variantOf(artifact) {
+    const metaVariant = artifact && artifact.meta && artifact.meta.variant;
+    if (metaVariant === "clean" || metaVariant === "unclean") return metaVariant;
+    const { stem } = dirAndStem(artifact);
+    return stem.split(/[_-]+/).includes("unclean") ? "unclean" : "clean";
+  }
+
+  function variantKey(artifact) {
+    const { dir, stem } = dirAndStem(artifact);
+    const core = stem
+      .split(/[_-]+/)
+      .filter((token) => token && token !== "clean" && token !== "unclean");
+    return `${dir}/${core.join("_")}`;
+  }
+
+  // The clean/unclean pair an image belongs to within its run (either may
+  // be null when only one variant was generated).
+  function variantGroupFor(run, artifact) {
+    const group = { clean: null, unclean: null };
+    if (!artifact || artifact.kind !== "image") return group;
+    const key = variantKey(artifact);
+    for (const candidate of (run && run.artifacts) || []) {
+      if (candidate.kind !== "image") continue;
+      if (variantKey(candidate) !== key) continue;
+      const variant = variantOf(candidate);
+      if (!group[variant]) group[variant] = candidate;
+    }
+    return group;
   }
 
   // The .txt sidecar belonging to an image: attached server-side on newer
@@ -566,6 +601,10 @@
       h("div", { class: "meta", text: meta }),
       h("div", { class: "meta", text: when }),
     ];
+    const variants = variantGroupFor(run, artifact);
+    if (variants.clean && variants.unclean) {
+      bodyChildren.push(h("div", { class: "meta", text: "clean + unclean variants" }));
+    }
     if (caption) bodyChildren.push(h("div", { class: "caption", text: caption }));
     tile.append(thumb, h("div", { class: "body" }, bodyChildren));
     thumb.addEventListener("click", () => openPreview(run, artifact, index, thumb));
@@ -598,6 +637,7 @@
             return `${dir}/${stem}`;
           })
       );
+      const filtered = [];
       for (const artifact of run.artifacts || []) {
         if (artifact.kind === "text" && imageKeys.size) {
           const { dir, stem } = dirAndStem(artifact);
@@ -609,6 +649,32 @@
           }
         }
         if (state.filters.kind !== "all" && artifact.kind !== state.filters.kind) continue;
+        filtered.push(artifact);
+      }
+      // Group clean/unclean image counterparts into a single tile (the
+      // clean one, or the unclean one when no clean variant exists); the
+      // preview dialog switches between them.
+      const groups = new Map();
+      for (const artifact of filtered) {
+        if (artifact.kind !== "image") continue;
+        const key = variantKey(artifact);
+        if (!groups.has(key)) groups.set(key, { clean: null, unclean: null });
+        const group = groups.get(key);
+        const variant = variantOf(artifact);
+        if (!group[variant]) group[variant] = artifact;
+      }
+      const emitted = new Set();
+      for (const artifact of filtered) {
+        if (artifact.kind === "image") {
+          const key = variantKey(artifact);
+          const group = groups.get(key);
+          if (group && (group.clean || group.unclean)) {
+            if (emitted.has(key)) continue;
+            emitted.add(key);
+            entries.push({ run, artifact: group.clean || group.unclean });
+            continue;
+          }
+        }
         entries.push({ run, artifact });
       }
     }
@@ -763,7 +829,7 @@
   function renderSettings(meta) {
     els.previewSettings.replaceChildren();
     if (!meta || typeof meta !== "object") {
-      els.previewSettings.hidden = true;
+      els.previewSettingsDetails.hidden = true;
       return;
     }
     const skip = new Set(["description", "image_file", "meetings"]);
@@ -777,7 +843,7 @@
       return a.localeCompare(b);
     });
     if (!keys.length) {
-      els.previewSettings.hidden = true;
+      els.previewSettingsDetails.hidden = true;
       return;
     }
     const dl = document.createElement("dl");
@@ -788,7 +854,37 @@
       );
     }
     els.previewSettings.append(dl);
-    els.previewSettings.hidden = false;
+    // Show the <details> wrapper but leave it collapsed; openPreview
+    // resets the open state for each new preview.
+    els.previewSettingsDetails.hidden = false;
+  }
+
+  // Clean/unclean switch in the preview dialog (only when both variants
+  // of this image exist in the run). Toggling reopens the preview on the
+  // counterpart artifact, keeping the gallery position.
+  function renderVariantSwitch(run, artifact) {
+    const group = variantGroupFor(run, artifact);
+    els.previewVariants.replaceChildren();
+    if (!group.clean || !group.unclean) {
+      els.previewVariants.hidden = true;
+      return;
+    }
+    els.previewVariants.hidden = false;
+    const current = variantOf(artifact);
+    for (const variant of ["clean", "unclean"]) {
+      const button = h("button", {
+        type: "button",
+        class: `chip${variant === current ? " active" : ""}`,
+        text: variant === "clean" ? "Clean" : "Unclean",
+        "aria-pressed": variant === current ? "true" : "false",
+      });
+      button.addEventListener("click", () => {
+        if (variant !== current) {
+          openPreview(run, group[variant], state.previewIndex, state.previewTrigger);
+        }
+      });
+      els.previewVariants.append(button);
+    }
   }
 
   function resetPreview() {
@@ -796,7 +892,10 @@
     state.previewIndex = -1;
     els.previewBody.replaceChildren();
     els.previewSettings.replaceChildren();
-    els.previewSettings.hidden = true;
+    els.previewSettingsDetails.hidden = true;
+    els.previewSettingsDetails.removeAttribute("open");
+    els.previewVariants.replaceChildren();
+    els.previewVariants.hidden = true;
     els.previewSidecarDownload.hidden = true;
     els.previewTitle.textContent = "";
     els.previewMeta.textContent = "";
@@ -809,6 +908,10 @@
 
   async function openPreview(run, artifact, index, trigger) {
     const seq = (state.previewSeq += 1);
+    // Metadata starts collapsed for every preview (async sidecar fetches
+    // below re-render its contents without touching the open state).
+    els.previewSettingsDetails.removeAttribute("open");
+    renderVariantSwitch(run, artifact);
     state.previewTrigger = trigger || state.previewTrigger;
     state.previewIndex =
       Number.isInteger(index) && index >= 0 ? index : entryIndexOf(run, artifact);

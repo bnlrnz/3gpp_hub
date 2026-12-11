@@ -764,6 +764,10 @@ def test_preview_is_a_dialog_with_captions(tmp_path):
     assert 'id="preview-caption"' in body
     assert 'id="preview-prev"' in body and 'id="preview-next"' in body
     assert 'id="preview-settings"' in body
+    # Generation settings are collapsed by default behind a <details> handle.
+    assert '<details id="preview-settings-details"' in body
+    assert "<summary>Generation settings</summary>" in body
+    assert 'id="preview-variants"' in body
     assert 'id="preview-sidecar-download"' in body
     assert "preview-pane" not in body
     payload = json.loads(
@@ -781,6 +785,9 @@ def test_preview_is_a_dialog_with_captions(tmp_path):
     assert "showModal" in js
     assert "data-link" in js  # sidecar download link on gallery thumbnails
     assert "sidecarFor" in js
+    # Clean/unclean counterparts grouped into one tile, switched in the dialog.
+    assert "variantGroupFor" in js and "renderVariantSwitch" in js
+    assert "clean + unclean variants" in js
 
 
 def test_disabled_page(tmp_path):
