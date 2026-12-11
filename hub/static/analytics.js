@@ -1111,17 +1111,16 @@
     els.previewClose.addEventListener("click", closePreview);
     els.previewPrev.addEventListener("click", () => stepPreview(-1));
     els.previewNext.addEventListener("click", () => stepPreview(1));
-    // Native <dialog>: Esc fires "close"; a click on the backdrop (outside
-    // the dialog box) is treated as dismiss too.
+    // Native <dialog>: Esc fires "close"; a click on the backdrop is
+    // treated as dismiss too. Backdrop clicks target the dialog element
+    // itself, so test that instead of the click coordinates: handlers for
+    // controls inside the dialog (variant switch, prev/next) replace the
+    // preview content before the click bubbles here, and the not-yet-loaded
+    // replacement image shrinks/re-centers the dialog, which would put the
+    // click point outside the new box and misread it as a backdrop click.
     els.previewDialog.addEventListener("close", resetPreview);
     els.previewDialog.addEventListener("click", (event) => {
-      const rect = els.previewDialog.getBoundingClientRect();
-      const inside =
-        event.clientX >= rect.left &&
-        event.clientX <= rect.right &&
-        event.clientY >= rect.top &&
-        event.clientY <= rect.bottom;
-      if (!inside) closePreview();
+      if (event.target === els.previewDialog) closePreview();
     });
     els.previewDialog.addEventListener("keydown", (event) => {
       if (event.key === "ArrowLeft") stepPreview(-1);

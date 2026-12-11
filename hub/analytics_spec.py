@@ -47,25 +47,29 @@ CHART_KEYS = ANIMATION_CHART_KEYS
 ARTIFACT_CAPTIONS: dict[str, str] = {
     # sa3_stats chart keys (CHART_KEYS above; also used for <key>_timeline.gif).
     "meetings": (
-        "Total contributions from the selected source per SA3 meeting, in "
-        "meeting order — volume per meeting and how it develops over time."
+        "Contributions from the selected source per SA3 meeting. Read: bar "
+        "height = that meeting's output; single spikes are meeting-specific "
+        "pushes, a rising run is a trend."
     ),
     "meetings-positive": (
-        "Contributions per SA3 meeting with the positively decided ones "
-        "(approved/agreed/merged/endorsed) overlaid — volume and outcome "
-        "quality per meeting."
+        "Contributions per SA3 meeting with positively decided ones "
+        "(approved/agreed/merged/endorsed) overlaid yellow; labels read "
+        "positive/total. Read: yellow share = success rate — tall + mostly "
+        "yellow = productive and effective."
     ),
     "spec": (
-        "Contributions from the selected source grouped by 3GPP specification "
-        "— which specs they address, and how strongly."
+        "Contributions by 3GPP specification. Read: tallest bars = specs "
+        "this source invests in; one dominant bar = specialist. Title "
+        "matching can count a doc under several specs."
     ),
     "type": (
         "Contributions from the selected source grouped by TDoc type — the "
         "mix of contribution kinds (e.g. CRs vs. discussion documents)."
     ),
     "wi": (
-        "Contributions from the selected source grouped by related work "
-        "item — which work items the contributions target."
+        "Contributions grouped by related work item. Read: tall bars = "
+        "current WI commitments; WIs are short-lived, so this is a snapshot, "
+        "not a ranking over time."
     ),
     "agenda": (
         "Pie of all documents grouped by agenda item, showing the largest "
@@ -73,8 +77,9 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
         "across the agenda."
     ),
     "scas": (
-        "Contributions to SCAS-related work items grouped by contributing "
-        "company/organisation — who contributes to SCAS work, and how much."
+        "SCAS-related contributions by contributor (all sources). Read: "
+        "bar length = who carries SCAS work; locate the selected source "
+        "relative to the field."
     ),
     "status": (
         "Side-by-side TDoc status distributions for SCAS-related "
@@ -86,21 +91,25 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
         "roaming-related activity over time."
     ),
     "delegate": (
-        "Contributions per named delegate of the selected source (fixed "
-        "delegate order) — how contributions are distributed across them."
+        "Contributions per named delegate (Contact match, fixed order). "
+        "Read: distribution of load across people; docs with unlisted "
+        "contacts are not shown."
     ),
     "coop": (
-        "Co-authored contributions grouped by cooperation partner — who the "
-        "selected source cooperates with, and how much."
+        "Co-authored contributions by cooperation partner. Read: tallest "
+        "bars = habitual allies; a long 1-2 tail = incidental co-authorship. "
+        "Huawei and HiSilicon are separate partners."
     ),
     # Single-meeting charts (`stats.py single`, clean variant only).
     "single-wi": (
-        "Contributions from the selected source in a single meeting, "
-        "grouped by related work item — that meeting's work-item focus."
+        "One meeting's contributions by work item (clean). Read: tall bars "
+        "= what the source pushed that week; compare across meeting files, "
+        "not within one chart."
     ),
     "single-agenda": (
-        "All documents in a single meeting grouped by agenda item — that "
-        "meeting's topic distribution."
+        "All documents in one meeting by agenda item (clean). Read: tall "
+        "bars = topics that consumed the meeting; only meaningful per "
+        "meeting, not as a time series."
     ),
     # Attendance/country outputs, produced by `sa3.all` since the
     # 3gpp_stats_countries merge (the gpp_stats package lives in 3gpp_stats).
@@ -169,20 +178,24 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
     # (gpp_stats render layer, post-merge outputs).  Keys are the sidecar
     # chart_class values and the normalised output file stems.
     "country-pie": (
-        "Delegate share by country as a pie — the largest contributing "
-        "countries plus the others/unresolved remainder."
+        "Delegate share by country as a pie. Read: slice = share of delegates; "
+        "the others/unresolved remainder shows long tail vs unattributed. "
+        "Relative share only — use the timeline for absolutes."
     ),
     "country-shares": (
-        "Delegate share by country as a pie — the largest contributing "
-        "countries plus the others/unresolved remainder."
+        "Delegate share by country as a pie. Read: slice = share of delegates; "
+        "the others/unresolved remainder shows long tail vs unattributed. "
+        "Relative share only — use the timeline for absolutes."
     ),
     "roles-pie": (
-        "Chair and vice-chair positions by country as paired pies — how "
-        "leadership roles are distributed across countries."
+        "Chair/vice-chair by country as paired pies. Read: compare a slice "
+        "across pies vs the delegate pie — larger in leadership than in "
+        "attendance = over-represented in roles."
     ),
     "role-shares": (
-        "Chair and vice-chair positions by country as paired pies — how "
-        "leadership roles are distributed across countries."
+        "Chair/vice-chair by country as paired pies. Read: compare a slice "
+        "across pies vs the delegate pie — larger in leadership than in "
+        "attendance = over-represented in roles."
     ),
     "country-timeline": (
         "Attendance over time for the top countries (smoothed) — growth, "
@@ -203,85 +216,123 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
         "remote (smoothed) — total presence trends per country."
     ),
     "animated-pie": (
-        "Animated pie of delegate share by country over successive "
-        "periods — how country shares evolve, with fixed order/colours."
+        "Animated delegate-share pie over periods, fixed order/colours. "
+        "Read: growing slices gain relative share; the pie always sums to "
+        "100%, so use the timeline for absolute headcounts."
     ),
     "country-shares-f2f": (
-        "Animated delegate-share pie by country (face-to-face) over time."
+        "Animated F2F delegate-share pie over time. Read: slice movement = "
+        "relative share shifts (always 100%); absolutes are in the timeline."
     ),
     "country-shares-f2f-remote": (
-        "Animated delegate-share pie by country (face-to-face plus "
-        "remote) over time."
+        "Animated F2F+remote delegate-share pie over time. Read: slice "
+        "movement = relative share shifts (always 100%); absolutes are in "
+        "the timeline."
     ),
     "group-bridges-heatmap": (
-        "Heatmap of distinct people attending pairs of working groups — "
-        "which groups share delegates, and where overlap is strongest."
+        "Heatmap of distinct people shared between working-group pairs. "
+        "Read: bright off-diagonal = large shared delegate pools; diagonal "
+        "= each group's own size."
     ),
     "group-bridges": (
-        "Heatmap of distinct people attending pairs of working groups — "
-        "which groups share delegates, and where overlap is strongest."
+        "Heatmap of distinct people shared between working-group pairs. "
+        "Read: bright off-diagonal = large shared delegate pools; diagonal "
+        "= each group's own size."
     ),
     "org-lift-heatmap": (
-        "Heatmap of organisation co-presence lift — which organisations "
-        "attend the same meetings more/less often than chance expects."
+        "Organisation co-presence lift heatmap: >1 = attend same meetings "
+        "more than chance, <1 = separately. Dark cells move in the same "
+        "circles; rare orgs can spike on few meetings."
     ),
     "org-lift": (
-        "Heatmap of organisation co-presence lift — which organisations "
-        "attend the same meetings more/less often than chance expects."
+        "Organisation co-presence lift heatmap: >1 = attend same meetings "
+        "more than chance, <1 = separately. Dark cells move in the same "
+        "circles; rare orgs can spike on few meetings."
     ),
     "country-contributions": (
-        "Clean SA3 contributions by owner country (all sources, "
-        "co-authored docs split 1/n, institutions excluded)."
+        "Clean SA3 contributions by owner country (all sources, 1/n split, "
+        "institutions excluded). Read: length = written agenda influence, "
+        "not attendance."
     ),
     "country-leverage": (
-        "Contribution share vs. confirmed face-to-face delegate share by "
-        "country (diagonal = proportional voice) — who punches above "
-        "their attendance weight."
+        "Contribution share (y) vs F2F delegate share (x) by country. "
+        "Read: above the diagonal = punches above physical presence (more "
+        "docs per delegate); below = presence-heavy, document-light."
     ),
     "country-outcomes": (
-        "Outcome mix (positive/pending/negative) of clean technical "
-        "contributions by country."
+        "Outcome mix (positive/pending/negative, 100%) of clean technical "
+        "contributions by country. Read: green share = success rate, red = "
+        "withdrawn/not pursued, orange = pending — compare similar volumes."
     ),
     "company-outcomes": (
-        "Outcome mix (positive/pending/negative) of clean technical "
-        "contributions by company."
+        "Outcome mix (positive/pending/negative, 100%) of clean technical "
+        "contributions by company. Read: green = success rate, red = "
+        "rejection/withdrawal, orange = contested/unfinished work."
     ),
     "contribution-concentration": (
-        "Per-meeting Herfindahl concentration and top shares of "
-        "contributions (country and company), with attendance "
-        "concentration — how concentrated each meeting's input is."
+        "Per-meeting HHI and top-5 share of contributions (country/company) "
+        "with attendance HHI. Read: rising HHI = input consolidating into "
+        "fewer hands; gap vs attendance shows docs more concentrated than "
+        "the room."
     ),
     "host-effect": (
-        "Share of contributions from the host country per meeting versus "
-        "the non-host baseline — the home-team boost."
+        "Host-country share of clean contributions per meeting vs mean "
+        "local share. Read: bars above the line and above the country's "
+        "global baseline (sidecar) = home-team boost."
     ),
     "company-efficiency": (
-        "Clean contributions vs. distinct face-to-face delegates by "
-        "company (bubble = meetings attended)."
+        "Clean contributions (y) vs distinct F2F delegates summed per "
+        "meeting (x) by company; bubble = meetings attended. Read: "
+        "upper-left = high output per delegate (small expert teams); "
+        "lower-right = large delegations, little drafting per head."
     ),
     "country-spec-heatmap": (
-        "Row-normalised contribution mix by country and specification."
+        "Country x specification heatmap, row-normalised %. Read: bright "
+        "cell = that country's specialisation; focus, not volume."
     ),
     "company-spec-heatmap": (
-        "Row-normalised contribution mix by company and specification."
+        "Company x specification heatmap, row-normalised %. Read: bright "
+        "cells = specialisations; one bright cell = specialist, even row = "
+        "generalist."
     ),
     "country-wi-heatmap": (
-        "Row-normalised contribution mix by country and work item."
+        "Country x work-item heatmap, row-normalised %. Read: bright cells "
+        "= countries engaged in that WI; WIs die fast, so check persistence "
+        "in the sidecar."
     ),
     "company-wi-heatmap": (
-        "Row-normalised contribution mix by company and work item."
+        "Company x work-item heatmap, row-normalised %. Read: bright cells "
+        "= WIs the company invests in; focus (% of own output), not volume."
     ),
     "country-cooperation": (
-        "Co-authorship lift heatmap between countries (clean documents) "
-        "— country pairs that co-author more/less than expected."
+        "Co-authorship lift between countries: >1 = co-author more than "
+        "chance. Read: dark off-diagonal cells = habitual alliances; "
+        "verify rare pairs against sidecar doc counts."
     ),
     "company-cooperation": (
-        "Co-authorship lift heatmap between companies (clean documents) "
-        "— company pairs that co-author more/less than expected."
+        "Co-authorship lift between companies: >1 = co-author more than "
+        "chance. Read: dark cells = habitual partnerships; check counts "
+        "for rare pairs."
     ),
     "presence-effect": (
-        "Per-meeting contribution volume and country concentration "
-        "versus online participation share."
+        "Per-meeting clean volume (red = online) + country HHI line. "
+        "Read: online meetings keeping volume but rising HHI = remote "
+        "narrows the contributor base to big players."
+    ),
+    "rework-rate": (
+        "Revised docs per clean doc by company. Read: 0.30 = 30 revisions "
+        "per 100 clean docs — iteration/process cost; high = contested or "
+        "churn-heavy work, not necessarily low quality."
+    ),
+    "company-lifecycle": (
+        "New (green) / departing (red) / active (blue) SA3 companies per "
+        "meeting (>=5 clean docs). Read: green above red = expanding base; "
+        "discount the final meeting's departing bar (mechanically high)."
+    ),
+    "company-cross-group": (
+        "Top SA3 contributors vs other 3GPP groups attended (F2F), annotated "
+        "with people outside SA3. Read: long bar = broad footprint; high "
+        "SA3 weight + short bar = SA3 specialist."
     ),
 }
 

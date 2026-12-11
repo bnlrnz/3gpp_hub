@@ -834,6 +834,11 @@ def test_preview_is_a_dialog_with_captions(tmp_path):
     # Clean/unclean counterparts grouped into one tile, switched in the dialog.
     assert "variantGroupFor" in js and "renderVariantSwitch" in js
     assert "clean + unclean variants" in js
+    # Backdrop dismissal must key on the click target, not the dialog rect:
+    # switching variants swaps in an unloaded image before the click bubbles
+    # to the dialog, shrinking/re-centering it (see analytics.js).
+    assert "event.target === els.previewDialog" in js
+    assert "getBoundingClientRect" not in js
 
 
 def test_disabled_page(tmp_path):
