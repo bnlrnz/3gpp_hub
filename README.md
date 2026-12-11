@@ -59,8 +59,10 @@ python -m hub -c config.toml daily      # all schedule="daily" jobs + digest
 python -m hub -c config.toml status
 ```
 
-The landing page lists every configured app, the last result of every job, and
-a **Run** button. Daily jobs are normally driven by
+The landing page lists every configured app first, then shows at-a-glance
+inventory stats, the unified operations list (jobs and actions de-duplicated
+into one row each, with the last result and a **Run** button), the latest
+analytics views, and a recent-changes snippet. Daily jobs are normally driven by
 `deploy/systemd/3gpp-hub-daily.timer`. A daily run always writes
 `state/daily.json`, but only sends mail when a job found new document versions or
 failed. Unchanged runs stay silent.
@@ -70,10 +72,11 @@ Feature pages:
 - `/health` — service HTTP checks, `/api/status` manifest summaries, job
   freshness, and inventory counts for the spec archive, catalog and SCAS
   database/zips.
-- `/changes` — change feed over SCAS documents, spec PDFs, catalog updates and
-  job transitions, with a watchlist for notification filtering.
-- `/actions` — allow-listed operations in the connected tools, with tracked
-  status and an audit trail in the change feed.
+- `/actions` (Activity) — unified operations list (one row per job plus
+  standalone actions, each with a tracked run status) above the change feed:
+  SCAS documents, spec PDFs, catalog updates and job/action transitions, with
+  a watchlist for notification filtering. `/changes` remains as a legacy
+  deep link to the feed alone.
 - `/analytics` — cached, parameterised chart/animation/data runs from
   `3gpp_stats` (incl. the merged attendance/country charts). See `docs/ANALYTICS.md`.
 

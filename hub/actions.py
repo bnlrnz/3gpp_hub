@@ -21,10 +21,12 @@ from flask import (
     jsonify,
     redirect,
     render_template,
+    request,
     url_for,
 )
 
 from . import auth, feed
+from .checks import scas_divergence
 from .config import Action, Config
 from .jobs import JobRunner
 
@@ -65,6 +67,100 @@ def read_status(config: Config, name: str) -> dict | None:
 
 def list_statuses(config: Config) -> dict[str, dict | None]:
     return {name: read_status(config, name) for name in config.actions}
+
+
+def safe_next(target: str | None, fallback: str) -> str:
+    target = (target or "").strip()
+    if target.startswith("/") and not target.startswith("//"):
+        return target
+    return fallback
+
+
+def collect_operations(config: Config) -> list[dict]:
+    """One row per job plus standalone actions, de-duplicated.
+
+    A job wrapped by a ``type = "job"`` action appears once, using the
+    action's label/confirm and its tracked status.  Unwrapped jobs get a
+    synthesized row from the job itself.  ``command``/``http`` actions
+    follow in config order.
+    """
+    runner = JobRunner(config)
+    job_actions: dict[str, Action] = {}
+    for action in config.actions.values():
+        if action.type == "job" and action.job:
+            job_actions.setdefault(action.job, action)
+
+    operations: list[dict] = []
+    for job_name, job in config.jobs.items():
+        job_status = runner.read_status(job_name)
+        divergence = None
+        if job.type == "scas":
+            divergence = scas_divergence(
+                runner.scas_database(job), job.viewer_database
+            )
+        action = job_actions.get(job_name)
+        if action is not None:
+            action_status = read_status(config, action.name)
+            operations.append(
+                {
+                    "name": action.name,
+                    "label": action.label,
+                    "description": action.description or job.description,
+                    "type": "job",
+                    "schedule": job.schedule,
+                    "status": action_status or job_status,
+                    "action_status": action_status,
+                    "job_status": job_status,
+                    "divergence": divergence,
+                    "endpoint": "actions.run",
+                    "run_name": action.name,
+                    "confirm": bool(action.confirm),
+                    "job_name": job_name,
+                    "wrapped": True,
+                }
+            )
+        else:
+            operations.append(
+                {
+                    "name": job_name,
+                    "label": job_name,
+                    "description": job.description,
+                    "type": "job",
+                    "schedule": job.schedule,
+                    "status": job_status,
+                    "action_status": None,
+                    "job_status": job_status,
+                    "divergence": divergence,
+                    "endpoint": "run_job",
+                    "run_name": job_name,
+                    "confirm": False,
+                    "job_name": job_name,
+                    "wrapped": False,
+                }
+            )
+    for action in config.actions.values():
+        if action.type == "job":
+            continue
+        status = read_status(config, action.name)
+        operations.append(
+            {
+                "name": action.name,
+                "label": action.label,
+                "description": action.description,
+                "type": action.type,
+                "schedule": "",
+                "status": status,
+                "action_status": status,
+                "job_status": None,
+                "divergence": None,
+                "endpoint": "actions.run",
+                "run_name": action.name,
+                "confirm": bool(action.confirm),
+                "job_name": None,
+                "wrapped": False,
+            }
+        )
+    return operations
 
 
 def _write_status(config: Config, status: dict) -> None:
@@ -239,10 +335,11 @@ def start(config: Config, name: str, trigger: str = "operator") -> dict:
 def page():
     config = current_app.config["HUB"]
     return render_template(
-        "actions.html",
+        "activity.html",
+        operations=collect_operations(config),
         actions=list(config.actions.values()),
         action_statuses=list_statuses(config),
-        events=feed.recent_events(config, limit=50, source="actions"),
+        **feed.page_context(config),
     )
 
 
@@ -261,7 +358,7 @@ def run(name: str):
         flash(f"Could not start action: {error}", "error")
     else:
         flash(f"Started {status['label']}.", "ok")
-    return redirect(url_for("actions.page"))
+    return redirect(safe_next(request.form.get("next"), url_for("actions.page")))
 
 
 @bp.get("/actions/<name>/status")

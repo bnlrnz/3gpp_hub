@@ -13,8 +13,7 @@
     <nav class="nav">
       <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active"{% endif %}>Overview</a>
       <a href="{{ url_for('health.page') }}" {% if request.endpoint and request.endpoint.startswith('health.') %}class="active"{% endif %}>Health</a>
-      <a href="{{ url_for('feed.page') }}" {% if request.endpoint and request.endpoint.startswith('feed.') %}class="active"{% endif %}>Changes</a>
-      <a href="{{ url_for('actions.page') }}" {% if request.endpoint and request.endpoint.startswith('actions.') %}class="active"{% endif %}>Actions</a>
+      <a href="{{ url_for('actions.page') }}" {% if request.endpoint and (request.endpoint.startswith('actions.') or request.endpoint.startswith('feed.')) %}class="active"{% endif %}>Activity</a>
       <a href="{{ url_for('analytics.page') }}" {% if request.endpoint and request.endpoint.startswith('analytics.') %}class="active"{% endif %}>Analytics</a>
     </nav>
     <div class="operator-nav">

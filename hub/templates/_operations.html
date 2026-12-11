@@ -1,0 +1,61 @@
+{% if operations %}
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>Operation</th><th>Type</th><th>Schedule</th><th>Last run</th><th>Result</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for op in operations %}
+    <tr>
+      <td>
+        <strong>{{ op.label }}</strong>
+        {% if op.wrapped %}<div class="muted">job {{ op.job_name }}</div>{% elif op.job_name %}<div class="muted">{{ op.job_name }}</div>{% endif %}
+        {% if op.description %}<div class="muted">{{ op.description }}</div>{% endif %}
+      </td>
+      <td><span class="pill">{{ op.type }}</span></td>
+      <td class="muted">{{ op.schedule or "—" }}</td>
+      <td class="muted">
+        {% if op.status and (op.status.finished or op.status.started) %}{{ op.status.finished or op.status.started }}{% else %}never{% endif %}
+      </td>
+      <td>
+        {% if op.status %}
+          <span class="badge {{ op.status.status }}">{{ op.status.status }}</span>
+          {% if op.status.duration_s is not none and op.status.duration_s is defined %}<span class="muted"> {{ op.status.duration_s }}s</span>{% endif %}
+          {% if op.status.error %}<div class="muted">{{ op.status.error.split('\n')[0] }}</div>{% endif %}
+          {% if op.status.output %}
+          <details><summary>output</summary><pre>{{ op.status.output }}</pre></details>
+          {% endif %}
+        {% else %}
+          <span class="muted">never run</span>
+        {% endif %}
+        {% if op.divergence %}
+          {% if op.divergence.differ %}
+          <div class="warn">data diverges from viewer: canonical {{ op.divergence.canonical }} / viewer {{ op.divergence.viewer }}</div>
+          {% else %}
+          <div class="muted">viewer data matches canonical</div>
+          {% endif %}
+        {% endif %}
+      </td>
+      <td>
+        {% if operator %}
+        <form method="post" action="{{ url_for(op.endpoint, name=op.run_name) }}"
+              {% if op.confirm %}data-confirm="Run {{ op.label }}?" onsubmit="return confirm(this.dataset.confirm)"{% endif %}>
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ request.path }}">
+          <button type="submit" class="primary"
+            {% if op.status and op.status.status == 'running' %}disabled{% endif %}>Run</button>
+        </form>
+        {% elif operators_enabled %}
+        <a href="{{ url_for('auth.login', next=request.path) }}">Log in to run</a>
+        {% else %}
+        <span class="muted">locked</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">No jobs or actions configured.</p>
+{% endif %}

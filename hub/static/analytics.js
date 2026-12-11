@@ -14,7 +14,7 @@
     allRuns: [],
     toolSlug: null,
     recipeId: null,
-    filters: { tool: "all", kind: "all" },
+    filters: { categories: new Set() },
     pollTimer: null,
     visibleEntries: [],
     previewIndex: -1,
@@ -34,8 +34,8 @@
     error: document.getElementById("analytics-error"),
     gallery: document.getElementById("gallery"),
     empty: document.getElementById("gallery-empty"),
-    toolFilters: document.getElementById("tool-filters"),
-    kindFilters: document.getElementById("kind-filters"),
+    categoryFilters: document.getElementById("category-filters"),
+    toolField: document.getElementById("tool-field"),
     previewDialog: document.getElementById("preview-dialog"),
     previewTitle: document.getElementById("preview-title"),
     previewMeta: document.getElementById("preview-meta"),
@@ -51,8 +51,6 @@
     previewPrev: document.getElementById("preview-prev"),
     previewNext: document.getElementById("preview-next"),
   };
-
-  const KINDS = ["image", "table", "text", "graph", "other"];
 
   function h(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -255,6 +253,7 @@
   // -- controls ----------------------------------------------------------
 
   function renderTools() {
+    if (!els.toolSelect) return;
     els.toolSelect.replaceChildren();
     const tools = state.data.tools || [];
     for (const tool of tools) {
@@ -264,6 +263,7 @@
       state.toolSlug = tools[0].slug;
       els.toolSelect.value = state.toolSlug;
     }
+    if (els.toolField) els.toolField.hidden = tools.length <= 1;
   }
 
   function renderRecipeOptions() {
@@ -273,7 +273,8 @@
     for (const recipe of recipes) {
       els.recipeSelect.append(h("option", { value: recipe.id, text: recipe.title }));
     }
-    state.recipeId = recipes.length ? recipes[0].id : null;
+    const preferred = recipes.find((recipe) => recipe.id === "sa3.all");
+    state.recipeId = recipes.length ? (preferred || recipes[0]).id : null;
     if (state.recipeId) els.recipeSelect.value = state.recipeId;
     renderControls();
   }
@@ -535,32 +536,40 @@
 
   // -- gallery -----------------------------------------------------------
 
-  function renderChips(container, key, choices) {
-    container.replaceChildren();
-    for (const choice of choices) {
-      const active = state.filters[key] === choice.value;
-      const button = h("button", {
-        type: "button",
-        class: `chip${active ? " active" : ""}`,
-        text: choice.label,
-        "aria-pressed": active ? "true" : "false",
-      });
-      button.addEventListener("click", () => {
-        state.filters[key] = choice.value;
-        renderFilters();
-        renderGallery();
-      });
-      container.append(button);
-    }
+  function chipButton(label, active, onClick) {
+    const button = h("button", {
+      type: "button",
+      class: `chip${active ? " active" : ""}`,
+      text: label,
+      "aria-pressed": active ? "true" : "false",
+    });
+    button.addEventListener("click", onClick);
+    return button;
   }
 
   function renderFilters() {
-    const tools = (state.data.tools || []).map((tool) => ({ value: tool.slug, label: tool.name }));
-    renderChips(els.toolFilters, "tool", [{ value: "all", label: "All tools" }, ...tools]);
-    renderChips(els.kindFilters, "kind", [
-      { value: "all", label: "All kinds" },
-      ...KINDS.map((kind) => ({ value: kind, label: kind })),
-    ]);
+    if (!els.categoryFilters) return;
+    const selected = state.filters.categories;
+    els.categoryFilters.replaceChildren();
+    els.categoryFilters.append(
+      chipButton("All", selected.size === 0, () => {
+        selected.clear();
+        renderFilters();
+        renderGallery();
+      })
+    );
+    const categories = state.data.categories || [];
+    for (const category of categories) {
+      const active = selected.has(category.value);
+      els.categoryFilters.append(
+        chipButton(category.label, active, () => {
+          if (selected.has(category.value)) selected.delete(category.value);
+          else selected.add(category.value);
+          renderFilters();
+          renderGallery();
+        })
+      );
+    }
   }
 
   function buildTile(run, artifact, index) {
@@ -591,7 +600,7 @@
               : "FILE";
       thumb.append(h("span", { class: "glyph", text: glyph }));
     }
-    const meta = `${run.tool_name} · ${run.recipe_title}`;
+    const meta = `${run.recipe_title}`;
     const when =
       run.imported && artifact.mtime
         ? `source ${formatTime(artifact.mtime)}`
@@ -626,7 +635,6 @@
   function renderGallery() {
     const entries = [];
     for (const run of state.allRuns || []) {
-      if (state.filters.tool !== "all" && run.tool_slug !== state.filters.tool) continue;
       // .txt sidecars belong to their image's tile, not to the gallery
       // (newer runs already exclude them; this covers older cached runs).
       const imageKeys = new Set(
@@ -648,7 +656,11 @@
             continue;
           }
         }
-        if (state.filters.kind !== "all" && artifact.kind !== state.filters.kind) continue;
+        if (
+          state.filters.categories.size &&
+          !(artifact.tags || []).some((tag) => state.filters.categories.has(tag))
+        )
+          continue;
         filtered.push(artifact);
       }
       // Group clean/unclean image counterparts into a single tile (the
@@ -922,7 +934,7 @@
       run.imported && artifact.mtime
         ? `source ${formatTime(artifact.mtime)}`
         : formatTime(run.created_at);
-    els.previewMeta.textContent = [run.tool_name, run.recipe_title, when, summary]
+    els.previewMeta.textContent = [run.recipe_title, when, summary]
       .filter(Boolean)
       .join(" · ");
     const total = (state.visibleEntries || []).length;
@@ -1055,10 +1067,12 @@
     renderFilters();
     renderGallery();
 
-    els.toolSelect.addEventListener("change", () => {
-      state.toolSlug = els.toolSelect.value;
-      renderRecipeOptions();
-    });
+    if (els.toolSelect) {
+      els.toolSelect.addEventListener("change", () => {
+        state.toolSlug = els.toolSelect.value;
+        renderRecipeOptions();
+      });
+    }
     els.recipeSelect.addEventListener("change", () => {
       state.recipeId = els.recipeSelect.value;
       renderControls();

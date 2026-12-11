@@ -5,10 +5,9 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from flask import Flask, abort, redirect, render_template, url_for
+from flask import Flask, abort, redirect, render_template, request, url_for
 
 from . import actions, analytics, auth, feed, health
-from .checks import scas_divergence
 from .config import Config
 from .jobs import JobBusy, JobRunner
 
@@ -41,22 +40,8 @@ def create_app(config: Config) -> Flask:
         else:
             feed.record_job_results(config, [result], {name: previous})
 
-    def _job_view(name: str, job) -> dict:
-        divergence = None
-        if job.type == "scas":
-            divergence = scas_divergence(runner.scas_database(job), job.viewer_database)
-        return {
-            "name": name,
-            "description": job.description,
-            "schedule": job.schedule,
-            "type": job.type,
-            "status": runner.read_status(name),
-            "divergence": divergence,
-        }
-
     @app.get("/")
     def index():
-        jobs = [_job_view(name, job) for name, job in config.jobs.items()]
         inventory = health.collect_inventory(config)
         health_summary = health.collect_health(config, probe_services=False)
         changes = feed.recent_events(config, limit=6)
@@ -74,7 +59,7 @@ def create_app(config: Config) -> Flask:
         return render_template(
             "index.html",
             apps=config.apps,
-            jobs=jobs,
+            operations=actions.collect_operations(config),
             state_dir=config.state_dir,
             inventory=inventory,
             health=health_summary,
@@ -94,7 +79,7 @@ def create_app(config: Config) -> Flask:
             abort(404)
         auth.require_csrf()
         threading.Thread(target=_run_async, args=(name,), daemon=True).start()
-        return redirect(url_for("index"))
+        return redirect(actions.safe_next(request.form.get("next"), url_for("index")))
 
     @app.get("/healthz")
     def healthz():

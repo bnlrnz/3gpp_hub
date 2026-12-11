@@ -33,9 +33,11 @@ from werkzeug.exceptions import NotFound
 from . import auth
 from .analytics_spec import (
     ARTIFACT_CAPTIONS,
+    CATEGORY_LABELS,
     KIND_CAPTIONS,
     RECIPES,
     artifact_caption,
+    artifact_tags,
     choice_values,
     get_recipe,
     public_recipes_for,
@@ -879,7 +881,15 @@ def _merged_runs(
     items = items[: max(0, int(limit))]
     # Re-pair sidecars from disk so runs cached before pairing (or before
     # descriptions became captions) still show their chart's description.
-    return [_refresh_sidecars(config, run) for run in items]
+    refreshed = [_refresh_sidecars(config, run) for run in items]
+    for run in refreshed:
+        for artifact in run.get("artifacts") or []:
+            artifact["tags"] = artifact_tags(
+                artifact.get("name") or artifact.get("path") or "",
+                artifact.get("kind"),
+                artifact.get("image_class"),
+            )
+    return refreshed
 
 
 # -- importing pre-existing outputs ---------------------------------------
@@ -1065,6 +1075,9 @@ def page():
     ]
     payload = {
         "tools": tools,
+        "categories": [
+            {"value": value, "label": label} for value, label in CATEGORY_LABELS
+        ],
         "runs": _merged_runs(config, limit=40),
         # Lets the browser caption artifacts from runs cached before
         # captions were stored in their manifests.

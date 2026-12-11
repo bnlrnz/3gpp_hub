@@ -95,3 +95,24 @@ def test_run_endpoint_requires_csrf(tmp_path):
     client = app.test_client()
     login(client)
     assert client.post("/jobs/ping/run", data={"_csrf": "wrong"}).status_code == 400
+
+
+def test_index_order_applications_first(tmp_path):
+    app = create_app(make_config(tmp_path))
+    body = app.test_client().get("/").get_data(as_text=True)
+    assert body.find("Spec Butler") < body.find("At a glance")
+    assert body.find("At a glance") < body.find("<h2>Operations</h2>")
+    assert body.find("<h2>Operations</h2>") < body.find("Latest analytics")
+    assert body.find("Latest analytics") < body.find("Recent changes")
+    assert "<h2>Updates</h2>" not in body
+    assert "<h2>Actions</h2>" not in body
+
+
+def test_job_run_honours_next(tmp_path):
+    app = create_app(make_config(tmp_path))
+    client = app.test_client()
+    csrf = login(client)
+    response = client.post(
+        "/jobs/ping/run", data={"_csrf": csrf, "next": "/actions"}
+    )
+    assert response.headers["Location"] == "/actions"

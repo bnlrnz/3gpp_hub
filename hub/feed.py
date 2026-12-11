@@ -536,30 +536,37 @@ def _filtered(config, filters: dict, limit: int = 100) -> list[dict]:
     )
 
 
-@bp.get("/changes")
-def page():
-    config = current_app.config["HUB"]
-    filters = _filters()
+def page_context(config, filters: dict | None = None) -> dict:
+    """Template context for the changes feed (shared by /changes and /actions)."""
+    filters = _filters() if filters is None else filters
     events = _filtered(config, filters)
     all_events = recent_events(config, limit=500)
     watched_count = sum(1 for event in all_events if matches_watchlist(config, event))
-    return render_template(
-        "feed.html",
-        events=events,
-        watchlist=config.watchlist,
-        watched_count=watched_count,
-        total_count=len(all_events),
-        filters=filters,
-        kinds=sorted({event["kind"] for event in all_events}),
-        sources=sorted({event["source"] for event in all_events}),
-        severities=sorted({event["severity"] for event in all_events}),
-    )
+    return {
+        "events": events,
+        "watchlist": config.watchlist,
+        "watched_count": watched_count,
+        "total_count": len(all_events),
+        "filters": filters,
+        "kinds": sorted({event["kind"] for event in all_events}),
+        "sources": sorted({event["source"] for event in all_events}),
+        "severities": sorted({event["severity"] for event in all_events}),
+    }
+
+
+@bp.get("/changes")
+def page():
+    config = current_app.config["HUB"]
+    return render_template("feed.html", **page_context(config))
 
 
 @bp.post("/changes/refresh")
 def refresh():
     config = current_app.config["HUB"]
     record_spec_changes(config)
+    target = (request.form.get("next") or "").strip()
+    if target.startswith("/") and not target.startswith("//"):
+        return redirect(target)
     return redirect(url_for("feed.page"))
 
 

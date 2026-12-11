@@ -13,6 +13,7 @@ from hub.analytics_spec import (
     ANIMATION_CHART_KEYS,
     STATIC_CHART_KEYS,
     artifact_caption,
+    artifact_tags,
     get_recipe,
     public_recipes_for,
 )
@@ -803,3 +804,41 @@ def test_page_without_tools_is_disabled(tmp_path):
     config.analytics.tools = []
     body = create_app(config).test_client().get("/analytics").get_data(as_text=True)
     assert "Analytics disabled" in body
+
+
+def test_artifact_tags_semantic():
+    assert artifact_tags("delegate_timeline.gif", "image") == ["timelines", "delegates"]
+    assert set(artifact_tags("meetings_clean.png", "image", "meetings")) == {"static", "meetings"}
+    assert set(artifact_tags("country_series.csv", "table", "country-series")) == {"tables", "attendance"}
+    assert set(artifact_tags("spec_timeline.csv", "table", "spec")) == {"tables", "timelines", "specs"}
+    assert set(artifact_tags("coop.png", "image", "coop")) == {"static", "cooperation"}
+    assert set(artifact_tags("wi_timeline.gif", "image", "wi")) == {"timelines", "work-items"}
+    assert "network" in artifact_tags("network.gexf", "graph", "network")
+
+
+def test_payload_categories_and_tags(tmp_path):
+    config = make_config(tmp_path)
+    manifest = analytics.run_now(config, "sa3-contributions", "sa3.plot", PLOT_PARAMS)
+    client = create_app(config).test_client()
+    body = client.get("/analytics").get_data(as_text=True)
+    assert 'id="category-filters"' in body
+    assert 'id="tool-filters"' not in body
+    assert 'id="kind-filters"' not in body
+    payload = json.loads(
+        re.search(
+            r'<script type="application/json" id="analytics-data">(.*?)</script>',
+            body,
+            re.S,
+        ).group(1)
+    )
+    values = [c["value"] for c in payload["categories"]]
+    assert values[:3] == ["static", "timelines", "tables"]
+    assert "delegates" in values and "network" in values
+    run = next(r for r in payload["runs"] if r["id"] == manifest["id"])
+    chart = next(a for a in run["artifacts"] if a["path"] == "chart.png")
+    assert chart["tags"] == ["static", "meetings"]
+
+    js = Path(analytics.__file__).parent.joinpath("static/analytics.js").read_text()
+    assert "category-filters" in js
+    assert "tool-filters" not in js and "kind-filters" not in js
+    assert '"sa3.all"' in js  # default recipe

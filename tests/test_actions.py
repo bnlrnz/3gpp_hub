@@ -181,3 +181,47 @@ def test_actions_page_requires_csrf(tmp_path):
         session["operator"] = True
         session["csrf"] = "csrf"
     assert client.post("/actions/echo/run", data={"_csrf": "bad"}).status_code == 400
+
+
+def test_collect_operations_deduplicates_job_actions(tmp_path):
+    config = make_config(tmp_path)
+    ops = actions.collect_operations(config)
+    job_rows = [op for op in ops if op["type"] == "job"]
+    assert len(job_rows) == 1
+    row = job_rows[0]
+    assert row["label"] == "Ping job"
+    assert row["wrapped"] is True
+    assert row["job_name"] == "ping"
+    assert row["endpoint"] == "actions.run"
+    assert row["run_name"] == "ping_job"
+    standalone = {op["name"]: op for op in ops if op["type"] != "job"}
+    assert set(standalone) == {"echo", "fail", "http"}
+
+
+def test_activity_page_shows_operations_and_changes(tmp_path):
+    config = make_config(tmp_path)
+    body = create_app(config).test_client().get("/actions").get_data(as_text=True)
+    assert "<h1>Activity</h1>" in body
+    assert "Operations" in body
+    assert "Changes" in body
+    assert "Watchlist" in body
+    assert "Latest events" in body
+    assert "Ping job" in body
+
+
+def test_action_run_honours_safe_next(tmp_path):
+    config = make_config(tmp_path)
+    client = create_app(config).test_client()
+    with client.session_transaction() as session:
+        session["operator"] = True
+        session["csrf"] = "csrf"
+    response = client.post(
+        "/actions/echo/run", data={"_csrf": "csrf", "next": "/"}
+    )
+    assert response.headers["Location"] == "/"
+    wait(config, "echo")
+    response = client.post(
+        "/actions/echo/run", data={"_csrf": "csrf", "next": "//evil.example"}
+    )
+    assert "/actions" in response.headers["Location"]
+    wait(config, "echo")

@@ -308,6 +308,144 @@ KIND_CAPTIONS: dict[str, str] = {
 _VARIANT_TOKENS = {"clean", "unclean", "timeline", "data"}
 
 
+# Semantic filter categories for the Latest views gallery.  Each artifact
+# carries a set of tags: one form tag (static/timelines/tables) plus zero or
+# more topic tags derived from its chart class.  Chips combine with OR.
+CATEGORY_LABELS: list[tuple[str, str]] = [
+    ("static", "Static"),
+    ("timelines", "Timelines"),
+    ("tables", "Tables"),
+    ("meetings", "Meetings"),
+    ("specs", "Specs"),
+    ("work-items", "Work items"),
+    ("agenda", "Agenda"),
+    ("delegates", "Delegates"),
+    ("cooperation", "Cooperation"),
+    ("scas", "SCAS"),
+    ("doc-types", "Doc types"),
+    ("attendance", "Attendance"),
+    ("contributions", "Contributions"),
+    ("network", "Network"),
+]
+
+ARTIFACT_CATEGORIES: dict[str, list[str]] = {
+    "meetings": ["meetings"],
+    "meetings-positive": ["meetings"],
+    "spec": ["specs"],
+    "type": ["doc-types"],
+    "wi": ["work-items"],
+    "agenda": ["agenda"],
+    "scas": ["scas"],
+    "status": ["scas"],
+    "roaming": ["meetings"],
+    "delegate": ["delegates"],
+    "coop": ["cooperation"],
+    "single-wi": ["work-items"],
+    "single-agenda": ["agenda", "meetings"],
+    "pies": ["attendance"],
+    "roles": ["attendance"],
+    "countries": ["attendance"],
+    "timeline": ["attendance"],
+    "country": ["attendance"],
+    "network": ["network"],
+    "country-series": ["attendance"],
+    "hhi": ["attendance"],
+    "newcomers": ["attendance"],
+    "f2f-ratio": ["attendance"],
+    "org-churn": ["attendance"],
+    "table": ["attendance"],
+    "brokerage": ["network"],
+    "graph": ["network"],
+    "edges": ["network"],
+    "country-pie": ["attendance"],
+    "country-shares": ["attendance"],
+    "roles-pie": ["attendance"],
+    "role-shares": ["attendance"],
+    "country-timeline": ["attendance"],
+    "country-attendance-f2f": ["attendance"],
+    "country-attendance-f2f-remote": ["attendance"],
+    "animated-pie": ["attendance"],
+    "country-shares-f2f": ["attendance"],
+    "country-shares-f2f-remote": ["attendance"],
+    "group-bridges-heatmap": ["network", "attendance"],
+    "group-bridges": ["network", "attendance"],
+    "org-lift-heatmap": ["network", "attendance"],
+    "org-lift": ["network", "attendance"],
+    "country-contributions": ["contributions"],
+    "country-leverage": ["contributions"],
+    "country-outcomes": ["contributions"],
+    "company-outcomes": ["contributions"],
+    "contribution-concentration": ["contributions", "meetings"],
+    "host-effect": ["contributions", "meetings"],
+    "company-efficiency": ["contributions"],
+    "country-spec-heatmap": ["contributions", "specs"],
+    "company-spec-heatmap": ["contributions", "specs"],
+    "country-wi-heatmap": ["contributions", "work-items"],
+    "company-wi-heatmap": ["contributions", "work-items"],
+    "country-cooperation": ["contributions", "cooperation"],
+    "company-cooperation": ["contributions", "cooperation"],
+    "presence-effect": ["contributions", "meetings", "attendance"],
+}
+
+# Token fallback for classes not in ARTIFACT_CATEGORIES (older runs, new
+# chart names): map file-name tokens to topic tags heuristically.
+_TOKEN_CATEGORIES: dict[str, str] = {
+    "spec": "specs",
+    "wi": "work-items",
+    "agenda": "agenda",
+    "delegate": "delegates",
+    "delegates": "delegates",
+    "coop": "cooperation",
+    "cooperation": "cooperation",
+    "scas": "scas",
+    "meeting": "meetings",
+    "meetings": "meetings",
+    "type": "doc-types",
+    "country": "attendance",
+    "countries": "attendance",
+    "attendance": "attendance",
+    "network": "network",
+    "edges": "network",
+    "graph": "network",
+    "contributions": "contributions",
+    "contribution": "contributions",
+}
+
+
+def artifact_tags(
+    name: str, kind: str | None = None, class_id: str | None = None
+) -> list[str]:
+    """Semantic filter tags for an artifact: form tag(s) + topic tag(s)."""
+    stem = Path(str(name or "")).stem.lower()
+    suffix = Path(str(name or "")).suffix.lower().lstrip(".")
+    tokens = [token for token in re.split(r"[_-]+", stem) if token]
+    tags: list[str] = []
+    if suffix == "gif" or "timeline" in tokens:
+        tags.append("timelines")
+    if kind == "image" and suffix != "gif" and "timeline" not in tokens:
+        tags.append("static")
+    if kind == "table":
+        tags.append("tables")
+    if class_id and class_id in ARTIFACT_CATEGORIES:
+        topics = ARTIFACT_CATEGORIES[class_id]
+    elif stem.startswith("contributions_per_wi"):
+        topics = ["work-items"]
+    elif stem.startswith("contributions_per_agenda"):
+        topics = ["agenda", "meetings"]
+    elif "edges" in tokens:
+        topics = ["network"]
+    else:
+        topics = []
+        for token in tokens:
+            topic = _TOKEN_CATEGORIES.get(token)
+            if topic and topic not in topics:
+                topics.append(topic)
+    for topic in topics:
+        if topic not in tags:
+            tags.append(topic)
+    return tags
+
+
 def artifact_caption(name: str, kind: str | None = None) -> tuple[str, str]:
     """Return ``(image_class, caption)`` for an artifact file name.
 
@@ -811,8 +949,11 @@ def public_recipes_for(kind: str, tool=None) -> list[dict]:
 __all__ = [
     "ANIMATION_CHART_KEYS",
     "ARTIFACT_CAPTIONS",
+    "ARTIFACT_CATEGORIES",
+    "CATEGORY_LABELS",
     "CHART_KEYS",
     "KIND_CAPTIONS",
+    "artifact_tags",
     "RECIPES",
     "STATIC_CHART_KEYS",
     "artifact_caption",
