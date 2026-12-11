@@ -15,6 +15,7 @@ from .jobs import JobBusy, JobRunner
 def create_app(config: Config) -> Flask:
     app = Flask(__name__)
     app.config["HUB"] = config
+    actions.reconcile(config)
     auth.configure_app(app, config)
     app.register_blueprint(auth.bp)
     app.register_blueprint(health.bp)

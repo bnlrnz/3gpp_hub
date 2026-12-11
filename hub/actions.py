@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from .jobs import JobRunner
 bp = Blueprint("actions", __name__)
 
 TAIL = 8000
+PROGRESS_INTERVAL = 1.0
 
 
 class ActionBusy(RuntimeError):
@@ -55,6 +57,22 @@ def _actions_dir(config: Config) -> Path:
 
 def status_path(config: Config, name: str) -> Path:
     return _actions_dir(config) / f"{name}.json"
+
+
+def log_path(config: Config, name: str) -> Path:
+    return _actions_dir(config) / f"{name}.log"
+
+
+def _read_tail(path: Path, limit: int = TAIL) -> str:
+    """Return the last ``limit`` bytes of a file without reading all of it."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - limit))
+            return handle.read().decode(errors="replace")
+    except OSError:
+        return ""
 
 
 def read_status(config: Config, name: str) -> dict | None:
@@ -179,7 +197,54 @@ def _tail(value: object) -> str:
     return str(value or "")[-TAIL:]
 
 
-def _execute(config: Config, action: Action) -> str:
+def _run_command(
+    config: Config,
+    action: Action,
+    progress: Callable[[str], None] | None = None,
+) -> str:
+    merged = {**os.environ, **(action.env or {})}
+    # Python children would otherwise block-buffer stdout when writing to a
+    # file, defeating the live progress tail below.
+    merged.setdefault("PYTHONUNBUFFERED", "1")
+    timeout = max(1, int(action.timeout))
+    output_path = log_path(config, action.name)
+
+    with output_path.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            action.command,
+            cwd=str(action.cwd) if action.cwd else None,
+            env=merged,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                process.kill()
+                process.wait()
+                raise subprocess.TimeoutExpired(action.command, timeout)
+            try:
+                returncode = process.wait(timeout=min(PROGRESS_INTERVAL, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                if progress is not None:
+                    progress(_tail(_read_tail(output_path)))
+
+    combined = _tail(_read_tail(output_path))
+    if returncode != 0:
+        raise RuntimeError(
+            f"{Path(action.command[0]).name} exited with {returncode}:\n{combined}"
+        )
+    return combined or "command finished"
+
+
+def _execute(
+    config: Config,
+    action: Action,
+    progress: Callable[[str], None] | None = None,
+) -> str:
     if action.type == "job":
         runner = JobRunner(config)
         previous = runner.read_status(str(action.job))
@@ -192,21 +257,7 @@ def _execute(config: Config, action: Action) -> str:
         return _tail(result.get("output")) or f"job {action.job} finished"
 
     if action.type == "command":
-        merged = {**os.environ, **(action.env or {})}
-        result = subprocess.run(
-            action.command,
-            cwd=str(action.cwd) if action.cwd else None,
-            env=merged,
-            capture_output=True,
-            text=True,
-            timeout=max(1, int(action.timeout)),
-        )
-        combined = _tail((result.stdout or "") + (result.stderr or ""))
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"{Path(action.command[0]).name} exited with {result.returncode}:\n{combined}"
-            )
-        return combined or "command finished"
+        return _run_command(config, action, progress)
 
     if action.type == "http":
         headers = dict(action.headers or {})
@@ -257,10 +308,87 @@ def _audit(config: Config, status: dict, kind: str, title: str, detail: str = ""
     )
 
 
+def _lock_is_held(config: Config, name: str) -> bool:
+    """Return whether a live process holds this action's run lock."""
+    path = _actions_dir(config) / f"{name}.lock"
+    try:
+        handle = path.open("a")
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        return False
+    finally:
+        handle.close()
+
+
+def _started_at(value: object) -> datetime | None:
+    try:
+        started = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return started if started.tzinfo else started.replace(tzinfo=timezone.utc)
+
+
+def reconcile(config: Config) -> list[str]:
+    """Mark actions left ``running`` by a dead hub process as interrupted.
+
+    The run lock is released by the kernel when the process exits, so an
+    unheld lock plus a persisted ``running`` status means the run cannot
+    still be alive.  A held lock belongs to another worker and is left alone.
+    """
+    interrupted: list[str] = []
+    for name, action in config.actions.items():
+        status = read_status(config, name)
+        if not status or status.get("status") != "running":
+            continue
+        if _lock_is_held(config, name):
+            continue
+
+        output = _tail(_read_tail(log_path(config, name)))
+        if output:
+            status["output"] = output
+        started = _started_at(status.get("started"))
+        status.update(
+            status="failed",
+            finished=_now(),
+            error="hub restarted while the action was running",
+        )
+        if started is not None:
+            status["duration_s"] = round(
+                max(0.0, (datetime.now(timezone.utc) - started).total_seconds()), 2
+            )
+        _write_status(config, status)
+        _audit(
+            config,
+            status,
+            "action.failed",
+            f"Action {status.get('label') or action.label} interrupted",
+            "hub restarted while the action was running",
+        )
+        interrupted.append(name)
+    return interrupted
+
+
 def _run(config: Config, action: Action, status: dict, lock) -> None:
     started = time.monotonic()
+
+    def progress(output: str) -> None:
+        if output == status.get("output"):
+            return
+        status["output"] = output
+        status["duration_s"] = round(time.monotonic() - started, 2)
+        try:
+            _write_status(config, status)
+        except OSError:
+            pass  # the final write still reports the run result
+
     try:
-        output = _execute(config, action)
+        output = _execute(config, action, progress)
     except Exception as error:  # recorded, not swallowed
         status.update(
             status="failed",

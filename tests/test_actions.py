@@ -1,3 +1,4 @@
+import json
 import sys
 import time
 from pathlib import Path
@@ -71,6 +72,90 @@ def test_command_action_tracks_status_and_audit(tmp_path):
     kinds = {event["kind"] for event in events}
     assert {"action.started", "action.ok"} <= kinds
     assert any("Echo" in event["title"] for event in events)
+
+
+def test_command_output_is_flushed_while_running(tmp_path, monkeypatch):
+    monkeypatch.setattr(actions, "PROGRESS_INTERVAL", 0.05)
+    config = make_config(tmp_path)
+    config.actions["echo"].command = [
+        sys.executable,
+        "-c",
+        (
+            "import time; print('first chunk', flush=True); "
+            "time.sleep(0.4); print('second chunk')"
+        ),
+    ]
+
+    actions.start(config, "echo")
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        status = actions.read_status(config, "echo")
+        if (
+            status
+            and status["status"] == "running"
+            and "first chunk" in status.get("output", "")
+        ):
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("running action did not expose its output tail")
+
+    status = wait(config, "echo")
+    assert status["status"] == "ok"
+    assert "first chunk" in status["output"]
+    assert "second chunk" in status["output"]
+
+
+def write_running_status(config, name: str) -> None:
+    path = actions.status_path(config, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "name": name,
+                "label": "Echo",
+                "type": "command",
+                "run_id": "20260101T000000000000Z",
+                "status": "running",
+                "trigger": "operator",
+                "started": "2026-01-01T00:00:00+00:00",
+                "finished": None,
+                "duration_s": None,
+                "output": "",
+                "error": None,
+            }
+        )
+    )
+
+
+def test_create_app_reconciles_orphaned_running_action(tmp_path):
+    config = make_config(tmp_path)
+    write_running_status(config, "echo")
+
+    create_app(config)
+
+    status = actions.read_status(config, "echo")
+    assert status["status"] == "failed"
+    assert "restarted" in status["error"]
+    assert status["finished"] is not None
+    assert status["duration_s"] is not None
+    events = feed.recent_events(config, source="actions")
+    failed = [event for event in events if event["kind"] == "action.failed"]
+    assert failed and "interrupted" in failed[0]["title"]
+
+
+def test_reconcile_leaves_live_action_alone(tmp_path):
+    config = make_config(tmp_path)
+    config.actions["echo"].command = [
+        sys.executable,
+        "-c",
+        "import time; time.sleep(0.4)",
+    ]
+
+    actions.start(config, "echo")
+    assert actions.reconcile(config) == []
+    assert actions.read_status(config, "echo")["status"] == "running"
+    assert wait(config, "echo")["status"] == "ok"
 
 
 def test_job_action_runs_existing_job(tmp_path):
