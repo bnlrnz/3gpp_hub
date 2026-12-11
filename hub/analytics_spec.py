@@ -312,7 +312,8 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
     "company-cooperation": (
         "Co-authorship lift between companies: >1 = co-author more than "
         "chance. Read: dark cells = habitual partnerships; check counts "
-        "for rare pairs."
+        "for rare pairs. Agencies fold into UK Gov/US Gov nodes (always "
+        "shown, like BSI); Radix Security counts as Montsecure."
     ),
     "presence-effect": (
         "Per-meeting clean volume (red = online) + country HHI line. "
