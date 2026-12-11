@@ -28,7 +28,9 @@ hub/analytics.py     cached statistics runs
 hub/analytics_spec.py parameter schemas for the statistics CLIs
 hub/web.py           landing page, feature pages and run buttons
 hub/templates/       server-rendered pages
-hub/static/          shared dark theme and analytics controls
+hub/static/          shared dark theme, analytics controls and app logos
+                       (`logos/<app>.svg` plus `-180.png`/`-32.png`/`.ico`
+                       favicon variants; set `icon` per [[apps]] entry)
 docs/                roadmap and analytics cache notes
 deploy/              systemd units, timer, nginx snippet
 state/               runtime state (git-ignored)

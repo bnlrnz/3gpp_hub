@@ -15,6 +15,7 @@ health_url = "https://butler.b3lo.de/healthz"
 status_url = "https://butler.b3lo.de/api/status"
 description = "Search the 3GPP specification PDF archive"
 category = "Specifications"
+icon = "logos/spec-butler.svg"
 
 [[apps]]
 name = "SCAS Browser"
@@ -23,6 +24,7 @@ health_url = "https://scas.b3lo.de/healthz"
 status_url = "https://scas.b3lo.de/api/status"
 description = "Browse SCAS test cases and compare editions"
 category = "SCAS"
+icon = "logos/scas-browser.svg"
 
 [[apps]]
 name = "SA3 Document Manager"
@@ -31,6 +33,7 @@ health_url = "https://sa3.b3lo.de/health"
 status_url = "https://sa3.b3lo.de/api/status"
 description = "Filter meeting documents and build contribution tables"
 category = "Meetings"
+icon = "logos/sa3-doc-manager.svg"
 
 # Mirko is local-first and not deployed on the VPS. Add it when it is:
 # [[apps]]

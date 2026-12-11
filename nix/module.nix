@@ -19,6 +19,7 @@ let
       health_url = app.healthUrl;
       status_url = app.statusUrl;
       category = app.category;
+      icon = app.icon;
     }
   ) cfg.apps;
 
@@ -246,6 +247,11 @@ in
               type = lib.types.str;
               default = "";
               description = "Optional grouping label.";
+            };
+            icon = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Optional icon under hub/static/, e.g. logos/spec-butler.svg.";
             };
           };
         }

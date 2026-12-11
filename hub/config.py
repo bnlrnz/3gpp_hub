@@ -17,6 +17,7 @@ class App:
     health_url: str = ""
     status_url: str = ""
     category: str = ""
+    icon: str = ""  # path under hub/static/, e.g. "logos/spec-butler.svg"
 
 
 @dataclass

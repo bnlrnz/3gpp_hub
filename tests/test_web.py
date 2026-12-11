@@ -18,6 +18,7 @@ operator_token = "test-token"
 name = "Spec Butler"
 url = "https://butler.example"
 description = "Specs"
+icon = "logos/spec-butler.svg"
 
 [jobs.ping]
 type = "command"
@@ -40,6 +41,8 @@ def test_index_lists_apps_and_jobs(tmp_path):
     assert response.status_code == 200
     body = response.get_data(as_text=True)
     assert "Spec Butler" in body
+    assert "/static/logos/spec-butler.svg" in body
+    assert "/static/logos/hub.svg" in body  # brand icon + favicon
     assert "ping" in body
     assert "never run" in body
     assert "At a glance" in body

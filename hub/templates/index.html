@@ -9,7 +9,10 @@
   <div class="apps">
     {% for app in apps %}
     <a class="app" href="{{ app.url }}" target="_blank" rel="noreferrer">
-      <strong>{{ app.name }}</strong>
+      <span class="app-head">
+        {% if app.icon %}<img class="app-icon" src="{{ url_for('static', filename=app.icon) }}" alt="" width="28" height="28">{% endif %}
+        <strong>{{ app.name }}</strong>
+      </span>
       <span>{{ app.description }}</span>
     </a>
     {% endfor %}

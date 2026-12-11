@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}3GPP Hub{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logos/hub.svg') }}">
+  <link rel="alternate icon" type="image/x-icon" href="{{ url_for('static', filename='logos/hub.ico') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="{{ url_for('index') }}">3GPP Hub</a>
+    <a class="brand" href="{{ url_for('index') }}"><img class="brand-icon" src="{{ url_for('static', filename='logos/hub.svg') }}" alt="" width="24" height="24">3GPP Hub</a>
     <nav class="nav">
       <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active"{% endif %}>Overview</a>
       <a href="{{ url_for('health.page') }}" {% if request.endpoint and request.endpoint.startswith('health.') %}class="active"{% endif %}>Health</a>
