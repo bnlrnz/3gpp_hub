@@ -4,7 +4,10 @@ Every run is a directory under ``config.analytics.cache_dir`` with a
 ``manifest.json`` and an ``artifacts/`` tree.  The run id is a hash of recipe
 + params (no timestamp): regenerating the same recipe with the same params
 overwrites the previous run in place.  The timestamp lives only in the
-manifest metadata (``created_at``/``finished_at``).  Commands are built from the
+manifest metadata (``created_at``/``finished_at``).  A successful run also
+prunes its counterparts (same filename core and kind, clean/unclean
+variants included) from older runs, deleting runs it empties, so the cache
+never holds duplicate images of the same chart.  Commands are built from the
 declarative recipes in :mod:`hub.analytics_spec`; no user value is ever handed
 to a shell.
 """
@@ -705,7 +708,121 @@ def _execute(config, tool, recipe: dict, run_dir: Path, manifest: dict) -> None:
     manifest["duration_s"] = round(time.monotonic() - started, 2)
     manifest["artifacts"] = scan_artifacts(artifacts_dir)
     _write_manifest(run_dir, manifest)
+    if manifest["status"] == "ok":
+        # The new run replaces its counterparts in older runs; a failed run
+        # must not delete previously good images with partial output.
+        _prune_overwritten(
+            config, manifest["tool_slug"], manifest["id"], manifest["artifacts"]
+        )
     _cleanup(config, manifest["tool_slug"])
+
+
+def _counterpart_key(path: str) -> tuple[str, str]:
+    """Identity of an artifact's chart: directory + filename core.
+
+    Mirrors ``variantKey`` in analytics.js: the clean/unclean tokens are
+    dropped (``meetings_clean.png`` and ``meetings_unclean.png`` are the
+    same chart), everything else — including ``timeline`` — is kept, so
+    static and timeline renderings stay distinct.
+    """
+    parsed = PurePosixPath(str(path or ""))
+    stem = Path(parsed.name).stem.lower()
+    core = "_".join(
+        token
+        for token in re.split(r"[_-]+", stem)
+        if token and token not in ("clean", "unclean")
+    )
+    return (parsed.parent.as_posix(), core)
+
+
+def _unlink_artifact(base: Path, relative: str) -> None:
+    """Delete ``relative`` under ``base``; ignore missing/unsafe paths."""
+    if not relative:
+        return
+    try:
+        target = (base / relative).resolve()
+        target.relative_to(base.resolve())
+        target.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _prune_overwritten(
+    config, tool_slug: str, keep_run_id: str, artifacts: list[dict]
+) -> None:
+    """Delete counterparts of a fresh run's artifacts from older runs.
+
+    A counterpart shares the fresh artifact's filename core and kind, so a
+    newly generated image overwrites both the older clean and unclean
+    variants (plus a pruned image's .txt sidecar).  Older manifests are
+    rewritten without the removed entries, and a run left with no
+    artifacts is deleted entirely.  Imported outputs are not pruned: they
+    are refreshed from the tool's output directory, so deletions would
+    simply be re-imported.
+    """
+    fresh = {
+        (_counterpart_key(item.get("path") or item.get("name") or ""), item.get("kind"))
+        for item in artifacts
+        if item.get("kind")
+    }
+    if not fresh:
+        return
+    runs_dir = _runs_dir(config, tool_slug)
+    if not runs_dir.is_dir():
+        return
+    try:
+        run_dirs = [path for path in runs_dir.iterdir() if path.is_dir()]
+    except OSError:
+        return
+    for run_dir in run_dirs:
+        if run_dir.name == keep_run_id:
+            continue
+        manifest = _read_manifest(run_dir / "manifest.json")
+        if not manifest or manifest.get("status") == "running":
+            continue
+        kept: list[dict] = []
+        removed: list[dict] = []
+        for item in manifest.get("artifacts") or []:
+            key = (
+                _counterpart_key(item.get("path") or item.get("name") or ""),
+                item.get("kind"),
+            )
+            (removed if key in fresh else kept).append(item)
+        if not removed:
+            continue
+        # Files to delete: the pruned artifacts, their paired sidecars, and
+        # any unpaired .txt sharing a pruned image's exact stem (which
+        # would otherwise be orphaned as a standalone artifact).
+        image_stems = {
+            (
+                PurePosixPath(item.get("path") or item.get("name") or "").parent.as_posix(),
+                Path(item.get("name") or "").stem.lower(),
+            )
+            for item in removed
+            if item.get("kind") == "image"
+        }
+        still_kept: list[dict] = []
+        for item in kept:
+            parsed = PurePosixPath(item.get("path") or item.get("name") or "")
+            stem_key = (parsed.parent.as_posix(), Path(parsed.name).stem.lower())
+            is_sidecar = (
+                item.get("kind") == "text"
+                and parsed.name.lower().endswith(".txt")
+                and stem_key in image_stems
+            )
+            (removed if is_sidecar else still_kept).append(item)
+        kept = still_kept
+        base = run_dir / "artifacts"
+        for item in removed:
+            _unlink_artifact(base, item.get("path") or item.get("name") or "")
+            sidecar = (item.get("sidecar") or {}).get("path")
+            if sidecar:
+                _unlink_artifact(base, sidecar)
+        if kept:
+            manifest["artifacts"] = kept
+            _write_manifest(run_dir, manifest)
+        else:
+            shutil.rmtree(run_dir, ignore_errors=True)
 
 
 def _cleanup(config, tool_slug: str) -> None:

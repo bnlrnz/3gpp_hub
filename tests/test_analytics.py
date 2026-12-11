@@ -312,11 +312,13 @@ def test_parameter_validation_rejects_bad_values(tmp_path):
 
 
 def test_max_runs_cleanup(tmp_path):
+    # Distinct graphs produce distinct counterpart keys, so the max_runs
+    # cap (not counterpart pruning) is what drops the oldest run here.
     config = make_config(tmp_path, max_runs=2)
     slug = "sa3-contributions"
-    for top in (1, 2, 3):
+    for graph in ("meetings", "spec", "wi"):
         manifest = analytics.run_now(
-            config, slug, "sa3.plot", {**PLOT_PARAMS, "top": top}
+            config, slug, "sa3.animate", {"graph": graph}
         )
         assert manifest["status"] == "ok", manifest.get("error")
 
@@ -324,8 +326,70 @@ def test_max_runs_cleanup(tmp_path):
     assert len([path for path in runs_dir.iterdir() if path.is_dir()]) == 2
     runs = analytics.list_runs(config, limit=10)
     assert len(runs) == 2
-    assert [run["params"]["top"] for run in runs] == [3, 2]
-    assert {run["params"]["top"] for run in runs} == {2, 3}
+    assert [run["params"]["graph"] for run in runs] == ["wi", "spec"]
+
+
+def test_counterpart_key_groups_clean_and_unclean():
+    key = analytics._counterpart_key
+    assert key("meetings_clean.png") == key("meetings_unclean.png") == key("meetings.png")
+    assert key("meetings_timeline.gif") != key("meetings_clean.png")
+    assert key("nested/meetings_clean.png") != key("meetings_clean.png")
+
+
+def test_new_run_overwrites_older_counterparts(tmp_path):
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    first = analytics.run_now(config, slug, "sa3.all", {})
+    assert first["status"] == "ok", first.get("error")
+    first_dir = run_path(config, slug, first["id"]) / "artifacts"
+    assert (first_dir / "chart.png").is_file()
+    assert (first_dir / "country_shares.png").is_file()
+
+    # Different params -> different run, but the fake tool writes the same
+    # filenames, so chart.png/data.csv/... are counterparts of the first run.
+    second = analytics.run_now(config, slug, "sa3.plot", {**PLOT_PARAMS, "top": 9})
+    assert second["status"] == "ok", second.get("error")
+    assert second["id"] != first["id"]
+
+    # Counterparts (and the pruned image's sidecar) are gone from disk and
+    # from the older run's manifest; non-counterparts survive.
+    assert not (first_dir / "chart.png").exists()
+    assert not (first_dir / "chart.txt").exists()
+    assert not (first_dir / "data.csv").exists()
+    assert (first_dir / "country_shares.png").is_file()
+    assert (first_dir / "country_shares.txt").is_file()
+    stored = analytics.get_run(config, slug, first["id"])
+    assert [a["path"] for a in stored["artifacts"]] == ["country_shares.png"]
+
+    # No duplicate chart.png remains anywhere in the cache listing.
+    paths = [
+        a["path"]
+        for run in analytics.list_runs(config, limit=10)
+        for a in run["artifacts"]
+    ]
+    assert paths.count("chart.png") == 1
+
+
+def test_new_run_deletes_emptied_older_run_and_failed_run_prunes_nothing(tmp_path):
+    config = make_config(tmp_path)
+    slug = "sa3-contributions"
+    first = analytics.run_now(config, slug, "sa3.plot", {**PLOT_PARAMS, "top": 1})
+    first_dir = run_path(config, slug, first["id"])
+
+    # A failed run must not delete the older run's good images.
+    failed = analytics.run_now(
+        config, slug, "sa3.plot", {"charts": ["meetings"], "variant": "unclean"}
+    )
+    assert failed["status"] == "failed"
+    assert (first_dir / "artifacts" / "chart.png").is_file()
+    assert analytics.get_run(config, slug, first["id"]) is not None
+
+    # A successful run whose artifacts are all counterparts empties the
+    # older run, which is then deleted entirely.
+    second = analytics.run_now(config, slug, "sa3.plot", {**PLOT_PARAMS, "top": 2})
+    assert second["status"] == "ok", second.get("error")
+    assert not first_dir.exists()
+    assert analytics.get_run(config, slug, first["id"]) is None
 
 
 def test_import_existing_copies_newest_files_and_manifest(tmp_path):
