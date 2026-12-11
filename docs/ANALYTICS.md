@@ -48,9 +48,11 @@ via the `GPPSTATS_USER`/`GPPSTATS_PASSWORD` environment (sops/systemd).
       <files>
 ```
 
-`run-id` is a UTC timestamp plus a short parameter hash, for example
-`20261210T153012Z-4f2a91cd`. Manifests make the cache rebuildable and
-inspectable without the hub database.
+`run-id` is a short hash of recipe + params, for example `4f2a91cd` —
+deliberately not timestamped: regenerating the same recipe with the
+same params overwrites the previous run in place. The timestamp lives
+only in the manifest metadata (`created_at`/`finished_at`). Manifests
+make the cache rebuildable and inspectable without the hub database.
 
 Artifact kinds are inferred from the extension:
 
