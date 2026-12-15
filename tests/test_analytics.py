@@ -458,6 +458,75 @@ def test_import_existing_copies_newest_files_and_manifest(tmp_path):
     assert "latest.png" not in {artifact["path"] for artifact in manifest["artifacts"]}
 
 
+def _artifact(name, kind="image", variant=None):
+    item = {"name": name, "path": name, "kind": kind}
+    if variant:
+        item["meta"] = {"variant": variant}
+    return item
+
+
+def test_dedupe_merged_artifacts_generated_vs_imported():
+    # Newest (generated) run first: its clean+unclean pair and data.csv win;
+    # the imported copy of the same charts is dropped, its unique file kept.
+    generated = {
+        "tool_slug": "sa3-contributions", "id": "gen1", "status": "ok",
+        "artifacts": [
+            _artifact("chart.png"),
+            _artifact("unclean_chart.png"),
+            _artifact("data.csv", kind="table"),
+        ],
+    }
+    imported = {
+        "tool_slug": "sa3-contributions", "id": "imported", "status": "ok",
+        "imported": True,
+        "artifacts": [
+            _artifact("chart.png"),
+            _artifact("unclean_chart.png"),
+            _artifact("data.csv", kind="table"),
+            _artifact("only_imported.png"),
+        ],
+    }
+    emptied = {
+        "tool_slug": "sa3-contributions", "id": "old1", "status": "ok",
+        "artifacts": [_artifact("chart.png")],
+    }
+    running = {
+        "tool_slug": "sa3-contributions", "id": "run1", "status": "running",
+        "artifacts": [],
+    }
+    merged = analytics._dedupe_merged_artifacts([generated, imported, emptied, running])
+    by_id = {run["id"]: [a["path"] for a in run["artifacts"]] for run in merged}
+    assert by_id["gen1"] == ["chart.png", "unclean_chart.png", "data.csv"]
+    assert by_id["imported"] == ["only_imported.png"]
+    assert "old1" not in by_id  # emptied completed run dropped
+    assert by_id["run1"] == []  # running run kept for polling
+
+
+def test_merged_runs_dedupes_imported_against_generated(tmp_path):
+    output = tmp_path / "out"
+    output.mkdir()
+    (output / "chart.png").write_bytes(b"imported")
+    (output / "unclean_chart.png").write_bytes(b"imported-unclean")
+    (output / "data.csv").write_text("a,b\n1,2\n")
+    old = time.time() - 1000
+    for path in output.iterdir():
+        os.utime(path, (old, old))
+    config = make_config(tmp_path, output_dir=output)
+    slug = "sa3-contributions"
+    assert analytics.import_existing(config, slug) == 3
+    analytics.run_now(config, slug, "sa3.plot", PLOT_PARAMS)
+
+    merged = analytics._merged_runs(config, tool_slug=slug)
+    paths = [a["path"] for run in merged for a in run["artifacts"]]
+    assert paths.count("chart.png") == 1
+    assert paths.count("data.csv") == 1
+    # No generated unclean variant exists, so the imported one survives.
+    assert paths.count("unclean_chart.png") == 1
+    views = analytics.latest_views(config, limit=20)
+    view_names = [v["artifact"]["path"] for v in views]
+    assert view_names.count("chart.png") == 1
+
+
 def test_import_existing_caps_file_count(tmp_path):
     output = tmp_path / "out"
     output.mkdir()

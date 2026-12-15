@@ -7,7 +7,9 @@ overwrites the previous run in place.  The timestamp lives only in the
 manifest metadata (``created_at``/``finished_at``).  A successful run also
 prunes its counterparts (same filename core and kind, clean/unclean
 variants included) from older runs, deleting runs it empties, so the cache
-never holds duplicate images of the same chart.  Commands are built from the
+never holds duplicate images of the same chart; the merged view additionally
+dedupes imported vs generated copies (see ``_dedupe_merged_artifacts``).
+Commands are built from the
 declarative recipes in :mod:`hub.analytics_spec`; no user value is ever handed
 to a shell.
 """
@@ -1037,6 +1039,51 @@ def list_imported(config, tool_slug: str | None = None, kind: str | None = None)
     return result
 
 
+def _artifact_variant(artifact: dict) -> str:
+    """Clean/unclean variant of an artifact, mirroring ``variantOf`` in
+    ``analytics.js``: the sidecar meta wins, else an ``unclean`` filename
+    token marks the unclean variant."""
+    meta_variant = ((artifact.get("meta") or {}).get("variant") or "").lower()
+    if meta_variant in ("clean", "unclean"):
+        return meta_variant
+    stem = Path(artifact.get("name") or artifact.get("path") or "").stem.lower()
+    return "unclean" if "unclean" in re.split(r"[_-]+", stem) else "clean"
+
+
+def _dedupe_merged_artifacts(runs: list[dict]) -> list[dict]:
+    """Drop artifacts already provided by a newer run.
+
+    ``_merged_runs`` concatenates cached generated runs with the imported
+    run (copied from the tool's output directory). Imported outputs are
+    never pruned from disk (a re-import would restore them), so without
+    this the same chart showed up twice in the panel: once from the newest
+    generated run and once from the imported copy. Runs are newest-first;
+    the first (newest) occurrence of each counterpart+kind+variant wins —
+    clean and unclean variants of the same chart both survive, matching
+    ``_prune_overwritten`` semantics. Completed runs emptied by the dedupe
+    are dropped (running runs are kept so progress polling still sees them).
+    """
+    seen: set = set()
+    result: list[dict] = []
+    for run in runs:
+        kept: list[dict] = []
+        for artifact in run.get("artifacts") or []:
+            key = (
+                run.get("tool_slug") or "",
+                _counterpart_key(artifact.get("path") or artifact.get("name") or ""),
+                artifact.get("kind"),
+                _artifact_variant(artifact),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            kept.append(artifact)
+        run["artifacts"] = kept
+        if kept or run.get("status") == "running":
+            result.append(run)
+    return result
+
+
 def _merged_runs(
     config,
     limit: int = 50,
@@ -1059,7 +1106,7 @@ def _merged_runs(
                 artifact.get("kind"),
                 artifact.get("image_class"),
             )
-    return refreshed
+    return _dedupe_merged_artifacts(refreshed)
 
 
 # -- importing pre-existing outputs ---------------------------------------
