@@ -786,6 +786,9 @@ def test_artifact_captions_cover_every_image_class():
         "company_outcomes",
         "contribution_concentration",
         "host_effect",
+        "negative_host_effect",
+        "negative_host_effect_all",
+        "negative_host_effect_all_by_year",
         "company_efficiency",
         "country_spec_heatmap",
         "company_spec_heatmap",
@@ -799,6 +802,30 @@ def test_artifact_captions_cover_every_image_class():
     ]:
         class_id, caption = artifact_caption(chart_class, "image")
         assert caption and class_id != "image", chart_class
+    # Per-year negative-host-effect files canonicalise to the by-year class
+    # (any 4-digit year), while the pooled chart keeps its own class.
+    assert artifact_caption(
+        "negative_host_effect_all_2025.png", "image"
+    )[0] == "negative-host-effect-all-by-year"
+    assert artifact_caption(
+        "negative_host_effect_all_2016.png", "image"
+    )[0] == "negative-host-effect-all-by-year"
+    assert artifact_caption(
+        "negative_host_effect_all.png", "image"
+    )[0] == "negative-host-effect-all"
+    assert artifact_caption("negative_host_effect.png", "image")[0] == (
+        "negative-host-effect"
+    )
+    # The whole family is browseable under Attendance (incl. legacy stored
+    # class ids that still carry the year), not just the Static form tag.
+    for name, class_id in [
+        ("negative_host_effect.png", "negative-host-effect"),
+        ("negative_host_effect_all.png", "negative-host-effect-all"),
+        ("negative_host_effect_all_2025.png", "negative-host-effect-all-by-year"),
+        ("negative_host_effect_all_2025.png", "negative-host-effect-all-2025"),
+    ]:
+        tags = artifact_tags(name, "image", class_id)
+        assert "attendance" in tags and "static" in tags, (name, class_id, tags)
     assert artifact_caption("pies.png", "image")[0] == "pies"
     assert artifact_caption("country_series.csv", "table")[0] == "country-series"
     assert artifact_caption("person_edges.csv", "table")[0] == "edges"
@@ -884,6 +911,51 @@ def test_sidecar_description_becomes_caption(tmp_path):
     assert artifact_caption(
         "contributions_per_agenda_TDoc_List_Meeting_SA3#125.png", "image"
     )[0] == "single-agenda"
+
+
+def test_negative_host_effect_by_year_scan(tmp_path):
+    # A per-year file as written by 3gpp_stats render_all: filename carries
+    # the year, sidecar chart_class is the canonical by-year class.
+    (tmp_path / "negative_host_effect_all_2025.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "negative_host_effect_all_2025.txt").write_text(
+        "# chart_class: negative_host_effect_all_by_year\n"
+        "# description: Per-year negative host effect (from sidecar).\n"
+        "# image_file: negative_host_effect_all_2025.png\n"
+        "# year: 2025\n"
+        "# period: 2025-01-01..2025-12-31 (by meeting start date)\n"
+        "# ---\n"
+        "host_country,delegate_country\nChina,United States\n"
+    )
+    (tmp_path / "negative_host_effect_all.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "negative_host_effect_all.txt").write_text(
+        "# chart_class: negative_host_effect_all\n"
+        "# description: Pooled negative host effect (from sidecar).\n"
+        "# image_file: negative_host_effect_all.png\n"
+        "# ---\n"
+        "host_country,delegate_country\nChina,United States\n"
+    )
+    artifacts = {a["path"]: a for a in analytics.scan_artifacts(tmp_path)}
+    by_year = artifacts["negative_host_effect_all_2025.png"]
+    assert by_year["image_class"] == "negative-host-effect-all-by-year"
+    assert by_year["caption"] == "Per-year negative host effect (from sidecar)."
+    assert by_year["meta"]["year"] == "2025"
+    assert by_year["sidecar"]["path"] == "negative_host_effect_all_2025.txt"
+    assert "negative_host_effect_all_2025.txt" not in artifacts
+    # Pooled chart is a separate artifact with its own class (not grouped
+    # with or overwritten by its per-year siblings).
+    pooled = artifacts["negative_host_effect_all.png"]
+    assert pooled["image_class"] == "negative-host-effect-all"
+    assert pooled["sidecar"]["path"] == "negative_host_effect_all.txt"
+
+
+def test_negative_host_effect_by_year_no_sidecar(tmp_path):
+    # Without a sidecar the filename alone still resolves class + caption.
+    (tmp_path / "negative_host_effect_all_2024.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    artifacts = {a["path"]: a for a in analytics.scan_artifacts(tmp_path)}
+    artifact = artifacts["negative_host_effect_all_2024.png"]
+    assert artifact["image_class"] == "negative-host-effect-all-by-year"
+    assert "Per-calendar-year" in artifact["caption"]
+    assert artifact["title"] == "Negative host effect all 2024"
 
 
 def test_served_runs_repair_generic_captions_from_sidecars(tmp_path):

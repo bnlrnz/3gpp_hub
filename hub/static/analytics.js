@@ -147,7 +147,13 @@
     const stem = base.replace(/\.[^.]*$/, "").toLowerCase();
     const tokens = stem.split(/[_-]+/).filter(Boolean);
     const kept = tokens.filter((token) => !VARIANT_TOKENS.has(token));
-    return (kept.length ? kept : tokens).join("-");
+    const classId = (kept.length ? kept : tokens).join("-");
+    // Mirror _canonical_image_class in analytics_spec.py: per-year
+    // negative-host-effect files (…-all-<year>) share the by-year class;
+    // the year stays in the filename/title and sidecar settings.
+    return /^negative-host-effect-all-\d{4}$/.test(classId)
+      ? "negative-host-effect-all-by-year"
+      : classId;
   }
 
   function captionFor(artifact) {
@@ -853,6 +859,9 @@
   const SETTINGS_ORDER = [
     "variant",
     "source",
+    "year",
+    "period",
+    "scope",
     "meetings_count",
     "meetings_first",
     "meetings_last",
@@ -861,6 +870,7 @@
     "top",
     "sort",
     "scale",
+    "color_scale_vmax",
     "items_shown",
     "items_total",
     "frames_count",

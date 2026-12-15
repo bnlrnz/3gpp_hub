@@ -291,6 +291,26 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
         "above zero = home-team boost; a tall top bar alone may just be a "
         "big contributing country at home."
     ),
+    "negative-host-effect": (
+        "Heatmap of confirmed-F2F presence ratios by host x delegate country "
+        "(matched SA3 meetings; host country excluded from denominators). "
+        "Read: red cells well below 1 = that country's delegates largely "
+        "absent in person in that host country (consistent with visa/entry "
+        "barriers); 1.0 = baseline presence."
+    ),
+    "negative-host-effect-all": (
+        "All-3GPP-groups negative host effect, pooled over the complete "
+        "period: confirmed-F2F presence ratios by host x delegate country "
+        "(host excluded from denominators). Read: red cells well below 1 = "
+        "delegates largely absent in person in that host country."
+    ),
+    "negative-host-effect-all-by-year": (
+        "Per-calendar-year variant of negative-host-effect-all: same "
+        "presence ratio pooled only over meetings starting in that year "
+        "(year/period/coverage in the sidecar's generation settings), on a "
+        "fixed colour scale shared by all years. Read like the pooled "
+        "chart for that year; sparse years fall grey more often."
+    ),
     "company-efficiency": (
         "Clean contributions (y) vs distinct F2F delegates summed per "
         "meeting (x) by company; bubble = meetings attended. Read: "
@@ -370,6 +390,20 @@ KIND_CAPTIONS: dict[str, str] = {
 # sa3.animate writes <chart>_timeline.gif, so they must map to the chart class.
 _VARIANT_TOKENS = {"clean", "unclean", "timeline", "data"}
 
+# Per-year negative-host-effect files carry the year in the filename
+# (negative_host_effect_all_2025.png) while their sidecar chart_class is the
+# single canonical "negative_host_effect_all_by_year". Map the filename form
+# onto that class (mirrored in analytics.js) so captions/categories apply to
+# every year; the year itself stays in the filename, tile title and sidecar
+# settings, and each year remains a distinct gallery tile/counterpart.
+_BY_YEAR_CLASS_RE = re.compile(r"^negative-host-effect-all-\d{4}$")
+
+
+def _canonical_image_class(class_id: str) -> str:
+    if class_id and _BY_YEAR_CLASS_RE.match(class_id):
+        return "negative-host-effect-all-by-year"
+    return class_id or ""
+
 
 # Semantic filter categories for the Latest views gallery.  Each artifact
 # carries a set of tags: one form tag (static/timelines/tables) plus zero or
@@ -438,6 +472,9 @@ ARTIFACT_CATEGORIES: dict[str, list[str]] = {
     "company-outcomes": ["contributions"],
     "contribution-concentration": ["contributions", "meetings"],
     "host-effect": ["contributions", "meetings"],
+    "negative-host-effect": ["attendance"],
+    "negative-host-effect-all": ["attendance"],
+    "negative-host-effect-all-by-year": ["attendance"],
     "company-efficiency": ["contributions"],
     "country-spec-heatmap": ["contributions", "specs"],
     "company-spec-heatmap": ["contributions", "specs"],
@@ -487,6 +524,7 @@ def artifact_tags(
         tags.append("static")
     if kind == "table":
         tags.append("tables")
+    class_id = _canonical_image_class(class_id or "")
     if class_id and class_id in ARTIFACT_CATEGORIES:
         topics = ARTIFACT_CATEGORIES[class_id]
     elif stem.startswith("contributions_per_wi"):
@@ -517,7 +555,7 @@ def artifact_caption(name: str, kind: str | None = None) -> tuple[str, str]:
     stem = Path(str(name or "")).stem.lower()
     tokens = [token for token in re.split(r"[_-]+", stem) if token]
     class_tokens = [token for token in tokens if token not in _VARIANT_TOKENS]
-    class_id = "-".join(class_tokens or tokens)
+    class_id = _canonical_image_class("-".join(class_tokens or tokens))
     if class_id in ARTIFACT_CAPTIONS:
         return class_id, ARTIFACT_CAPTIONS[class_id]
     # Single-meeting charts (`stats.py single`): file names embed the
