@@ -38,40 +38,6 @@
       </div>
     {% endif %}
 
-    <h2>Specs</h2>
-    {% if report.specs %}
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Spec</th>
-              <th>Old approved</th>
-              <th>New</th>
-              <th>Status</th>
-              <th>Changed/Added/Removed/Unchanged</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for spec in report.specs %}
-              <tr>
-                <td>
-                  <strong>{{ spec.key or spec.doc_number or spec.db_doc_number or "—" }}</strong>
-                  {% if spec.doc_number and spec.doc_number != spec.key %}<div class="muted">{{ spec.doc_number }}</div>{% endif %}
-                  {% if spec.db_doc_number %}<div class="muted">{{ spec.db_doc_number }}</div>{% endif %}
-                </td>
-                <td>{{ spec.old_ver if spec.old_ver is not none else "—" }}</td>
-                <td>{{ spec.new_ver if spec.new_ver is not none else "—" }}</td>
-                <td>{{ spec.status or "—" }}</td>
-                <td>{{ spec.changed if spec.changed is not none else "—" }} / {{ spec.added if spec.added is not none else "—" }} / {{ spec.removed if spec.removed is not none else "—" }} / {{ spec.unchanged if spec.unchanged is not none else "—" }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <p class="notice">No specs in this report.</p>
-    {% endif %}
-
     <h2>Refinements</h2>
     {% if report.refinements %}
       <div class="table-wrap">

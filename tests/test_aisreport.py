@@ -108,7 +108,7 @@ def test_invalid_latest_json_renders_unavailable_page(tmp_path):
     assert "no report" in response.get_data(as_text=True).lower()
 
 
-def test_report_page_renders_specs_refinements_and_links(tmp_path):
+def test_report_page_renders_refinements_and_links(tmp_path):
     config = make_config(tmp_path)
     write_report(config, fixture_payload())
     response = create_app(config).test_client().get("/ais-report")
@@ -119,10 +119,12 @@ def test_report_page_renders_specs_refinements_and_links(tmp_path):
     assert "AIS-N2-2026-04" in body
     assert "Verzeichnisse.pdf" in body
     assert "1 warning" in body
-    # spec row
+    # no top Specs table (covered more comprehensively by the full report)
+    assert "<h2>Specs</h2>" not in body
+    assert "Old approved" not in body
+    assert "Changed/Added/Removed/Unchanged" not in body
     assert "33.117" in body
     assert "17.0.0" in body
-    assert "changed" in body
     # refinement row: id, verdict, truncated note, browser links (trailing
     # slash on the configured browser URL is stripped)
     assert "AIS-33117-001" in body
@@ -186,7 +188,7 @@ def test_render_report_markdown_strips_leading_h1_only():
     assert aisreport.render_report_markdown("no heading\n") == "<p>no heading</p>"
 
 
-def test_report_page_without_markdown_shows_tables_only(tmp_path):
+def test_report_page_without_markdown_shows_refinements_only(tmp_path):
     config = make_config(tmp_path)
     write_report(config, fixture_payload(), markdown=None)
     response = create_app(config).test_client().get("/ais-report")
@@ -222,7 +224,6 @@ def test_latest_summary_and_index_tile(tmp_path):
     assert summary is not None
     assert summary["generated_at"] == "2026-12-15T10:00:00+00:00"
     assert summary["verdict_counts"] == {"covered_identical": 1}
-    assert summary["specs_count"] == 1
     assert summary["refinements_count"] == 1
     assert summary["warnings_count"] == 1
 

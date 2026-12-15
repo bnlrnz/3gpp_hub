@@ -90,7 +90,7 @@ Feature pages:
   categories (static/timelines/tables/topics), and “Download visible”
   bundles the currently shown views (with `.txt` sidecars) into a
   timestamped zip. See `docs/ANALYTICS.md`.
-- `/ais-report` — the latest AIS/NESAS report: spec and refinement tables
+- `/ais-report` — the latest AIS/NESAS report: the refinement table
   (from `state/reports/latest.json`, with SCAS Browser links) followed by the
   full `state/reports/latest.md` rendered as HTML, plus a download of that
   Markdown as `ais-n2-report.md` (`/ais-report/report.md`); see “AIS report”
@@ -127,13 +127,13 @@ PDF (only when missing — it is the review cycle's "old approved" snapshot;
 In NixOS, set `services."3gpp-hub".aisReport.enable` with `script` (path to
 `ais_report_update.py`) and `python` (pymupdf-capable interpreter) to generate
 this job and its Run-button action instead of hand-writing the argv.
-The page shows the JSON as spec/refinement tables with SCAS Browser
-compare/test links, followed by the full Markdown rendered as HTML;
-`/ais-report/report.md` downloads that Markdown as `ais-n2-report.md`. The
-landing page shows a tile with the generation time and refinement verdict
-counts. With no `latest.json` the page explains how to run the job instead
-of failing; with JSON but no `latest.md` it shows the tables only, without
-the rendered report or download.
+The page shows the JSON refinements as a table with SCAS Browser
+compare/test links, followed by the full Markdown rendered as HTML (which
+carries the spec details); `/ais-report/report.md` downloads that Markdown
+as `ais-n2-report.md`. The landing page shows a tile with the generation
+time and refinement verdict counts. With no `latest.json` the page explains
+how to run the job instead of failing; with JSON but no `latest.md` it
+shows the refinement table only, without the rendered report or download.
 
 ## Mail and watchlist
 

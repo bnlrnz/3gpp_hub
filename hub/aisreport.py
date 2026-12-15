@@ -2,8 +2,9 @@
 
 Reads the JSON sidecar written next to the Markdown report by
 ``scas_doc_processor/nesas_report.py`` (``<state_dir>/reports/latest.json``,
-produced by the manual ``ais_report`` command job) and renders it as tables,
-followed by the full Markdown report (``latest.md``) rendered to HTML. The
+produced by the manual ``ais_report`` command job) and renders its refinements
+as a table, followed by the full Markdown report (``latest.md``) rendered to
+HTML (which carries the more comprehensive Specs section). The
 same Markdown is offered as an ``ais-n2-report.md`` attachment download. The
 page is deliberately forgiving: a missing or invalid sidecar renders an
 ``available=False`` page with instructions instead of failing, and a missing
@@ -109,9 +110,6 @@ def prepare_report(data: dict, browser: str = "") -> dict:
         "new_source": inputs.get("new_source"),
         "warnings": data.get("warnings") if isinstance(data.get("warnings"), list) else [],
     }
-    specs = [
-        dict(spec) for spec in (data.get("specs") or []) if isinstance(spec, dict)
-    ]
     refinements = []
     for refinement in data.get("refinements") or []:
         if not isinstance(refinement, dict):
@@ -124,7 +122,6 @@ def prepare_report(data: dict, browser: str = "") -> dict:
     return {
         "raw": data,
         "meta": meta,
-        "specs": specs,
         "refinements": refinements,
         "warnings": meta["warnings"],
     }
@@ -142,12 +139,10 @@ def latest_summary(config) -> dict | None:
         str(item.get("verdict") or "unknown") for item in refinements
     )
     warnings = data.get("warnings") if isinstance(data.get("warnings"), list) else []
-    specs = data.get("specs") if isinstance(data.get("specs"), list) else []
     return {
         "generated_at": data.get("generated_at"),
         "verdict_counts": dict(sorted(verdict_counts.items())),
         "refinements_count": len(refinements),
-        "specs_count": len(specs),
         "warnings_count": len(warnings),
     }
 
