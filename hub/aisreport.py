@@ -2,22 +2,30 @@
 
 Reads the JSON sidecar written next to the Markdown report by
 ``scas_doc_processor/nesas_report.py`` (``<state_dir>/reports/latest.json``,
-produced by the manual ``ais_report`` command job) and renders it as tables.
-The page is deliberately forgiving: a missing or invalid sidecar renders an
-``available=False`` page with instructions instead of failing.
+produced by the manual ``ais_report`` command job) and renders it as tables,
+followed by the full Markdown report (``latest.md``) rendered to HTML. The
+same Markdown is offered as an ``ais-n2-report.md`` attachment download. The
+page is deliberately forgiving: a missing or invalid sidecar renders an
+``available=False`` page with instructions instead of failing, and a missing
+Markdown file only drops the rendered body and download link.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
+import markdown
 from flask import Blueprint, abort, current_app, render_template, send_from_directory
 
 bp = Blueprint("aisreport", __name__)
 
 BROWSER_APP_NAME = "SCAS Browser"
+DOWNLOAD_NAME = "ais-n2-report.md"
+_MARKDOWN_EXTENSIONS = ["tables", "fenced_code", "sane_lists", "toc"]
+_LEADING_H1 = re.compile(r"\A\s*(?:#[ \t]+[^\n]*(?:\n|\Z)|[^\n]+\n[=]+[ \t]*(?:\n|\Z))")
 
 
 def reports_dir(config) -> Path:
@@ -26,6 +34,30 @@ def reports_dir(config) -> Path:
 
 def latest_json_path(config) -> Path:
     return reports_dir(config) / "latest.json"
+
+
+def latest_md_path(config) -> Path:
+    return reports_dir(config) / "latest.md"
+
+
+def render_report_markdown(text: str) -> str:
+    """Render report Markdown to an HTML fragment.
+
+    A leading H1 is dropped because the template already renders the page
+    title. Raw HTML passes through: ``latest.md`` is generated locally by the
+    trusted ``ais_report`` job into the hub's own state dir.
+    """
+    body = _LEADING_H1.sub("", text, count=1)
+    return markdown.markdown(body, extensions=_MARKDOWN_EXTENSIONS)
+
+
+def load_latest_markdown_html(config) -> str | None:
+    """Rendered ``latest.md`` body, or None when the file is absent/unreadable."""
+    try:
+        text = latest_md_path(config).read_text()
+    except (OSError, ValueError):
+        return None
+    return render_report_markdown(text)
 
 
 def load_latest(config) -> dict | None:
@@ -132,9 +164,12 @@ def page():
             meta=None,
             browser_base=browser_base(config),
             latest_json=str(latest_json_path(config)),
+            report_html=None,
+            md_available=False,
         )
     browser = browser_base(config)
     prepared = prepare_report(data, browser)
+    report_html = load_latest_markdown_html(config)
     return render_template(
         "ais_report.html",
         available=True,
@@ -142,6 +177,8 @@ def page():
         meta=prepared["meta"],
         browser_base=browser,
         latest_json=str(latest_json_path(config)),
+        report_html=report_html,
+        md_available=report_html is not None,
     )
 
 
@@ -151,4 +188,10 @@ def report_md():
     directory = reports_dir(config)
     if not (directory / "latest.md").is_file():
         abort(404)
-    return send_from_directory(directory, "latest.md")
+    return send_from_directory(
+        directory,
+        "latest.md",
+        as_attachment=True,
+        download_name=DOWNLOAD_NAME,
+        mimetype="text/markdown",
+    )

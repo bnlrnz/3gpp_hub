@@ -22,8 +22,11 @@
       · AIS version {{ meta.ais_version or "—" }}
       · Verzeichnisse {{ meta.verz_old_filename or meta.verz_old or "—" }}
       · {{ meta.warnings | length }} warning{% if meta.warnings | length != 1 %}s{% endif %}
-      · <a href="{{ url_for('aisreport.report_md') }}">Full Markdown report</a>
+      {% if md_available %}· <a href="{{ url_for('aisreport.report_md') }}">Download Markdown</a>{% endif %}
     </p>
+    {% if not md_available %}
+      <p class="notice">No Markdown report (<code>latest.md</code>) alongside this report, so there is no rendered full report or download. Re-run the <strong>ais_report</strong> job to regenerate both files.</p>
+    {% endif %}
 
     {% if meta.warnings %}
       <div class="notice error">
@@ -118,6 +121,12 @@
       </div>
     {% else %}
       <p class="notice">No refinements in this report.</p>
+    {% endif %}
+
+    {% if report_html is not none %}
+      <h2>Full report</h2>
+      <p class="muted">Rendered from the Markdown report — <a href="{{ url_for('aisreport.report_md') }}">download as Markdown</a>.</p>
+      <div class="report-md">{{ report_html | safe }}</div>
     {% endif %}
   {% endif %}
 {% endblock %}

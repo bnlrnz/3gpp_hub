@@ -17,6 +17,7 @@
       <a href="{{ url_for('health.page') }}" {% if request.endpoint and request.endpoint.startswith('health.') %}class="active"{% endif %}>Health</a>
       <a href="{{ url_for('actions.page') }}" {% if request.endpoint and (request.endpoint.startswith('actions.') or request.endpoint.startswith('feed.')) %}class="active"{% endif %}>Activity</a>
       <a href="{{ url_for('analytics.page') }}" {% if request.endpoint and request.endpoint.startswith('analytics.') %}class="active"{% endif %}>Analytics</a>
+      <a href="{{ url_for('aisreport.page') }}" {% if request.endpoint and request.endpoint.startswith('aisreport.') %}class="active"{% endif %}>AIS report</a>
     </nav>
     <div class="operator-nav">
       {% if operator %}

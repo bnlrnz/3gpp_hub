@@ -135,6 +135,10 @@ def test_report_page_renders_specs_refinements_and_links(tmp_path):
     assert ">Test<" in body
     # full markdown link
     assert "/ais-report/report.md" in body
+    assert "Download Markdown" in body
+    # top-nav entry (base.html) with the AIS section active
+    assert 'href="/ais-report"' in body
+    assert ">AIS report</a>" in body
 
 
 def test_report_page_without_browser_shows_plain_doc_ids(tmp_path):
@@ -148,6 +152,52 @@ def test_report_page_without_browser_shows_plain_doc_ids(tmp_path):
     assert ">Compare<" not in body
 
 
+REPORT_MD = (
+    "# AIS report\n\n"
+    "Intro with **bold** text.\n\n"
+    "## Specs\n\n"
+    "| Spec | Old | New |\n"
+    "|---|---|---|\n"
+    "| 33.117 | 17.0.0 | 17.1.0 |\n\n"
+    "- one\n- two\n"
+)
+
+
+def test_report_page_renders_full_markdown(tmp_path):
+    config = make_config(tmp_path)
+    write_report(config, fixture_payload(), markdown=REPORT_MD)
+    body = create_app(config).test_client().get("/ais-report").get_data(as_text=True)
+    assert "Full report" in body
+    assert "download as Markdown" in body
+    # leading H1 dropped (template renders the page title); later headings,
+    # table and list rendered with heading anchors from the toc extension
+    assert '<h2 id="specs">' in body
+    assert "<table>" in body
+    assert "<td>33.117</td>" in body
+    assert "<li>one</li>" in body
+    assert "<strong>bold</strong>" in body
+    assert "# AIS report" not in body
+
+
+def test_render_report_markdown_strips_leading_h1_only():
+    html = aisreport.render_report_markdown("Title\n=====\n\n# Later\n\nbody\n")
+    assert "Title" not in html
+    assert ">Later</h1>" in html
+    assert aisreport.render_report_markdown("no heading\n") == "<p>no heading</p>"
+
+
+def test_report_page_without_markdown_shows_tables_only(tmp_path):
+    config = make_config(tmp_path)
+    write_report(config, fixture_payload(), markdown=None)
+    response = create_app(config).test_client().get("/ais-report")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "AIS-33117-001" in body
+    assert "Download Markdown" not in body
+    assert "Full report" not in body
+    assert "No Markdown report" in body
+
+
 def test_report_md_serves_file_and_404s_when_missing(tmp_path):
     config = make_config(tmp_path)
     client = create_app(config).test_client()
@@ -157,6 +207,10 @@ def test_report_md_serves_file_and_404s_when_missing(tmp_path):
     response = client.get("/ais-report/report.md")
     assert response.status_code == 200
     assert response.get_data(as_text=True) == "# AIS report\n\nbody\n"
+    disposition = response.headers.get("Content-Disposition", "")
+    assert "attachment" in disposition
+    assert "filename=ais-n2-report.md" in disposition
+    assert response.mimetype == "text/markdown"
 
 
 def test_latest_summary_and_index_tile(tmp_path):

@@ -19,6 +19,7 @@
           runtimePython = pkgs.python312.withPackages (ps: [
             ps.flask
             ps.gunicorn
+            ps.markdown
           ]);
 
           hub = pkgs.stdenv.mkDerivation {
@@ -74,6 +75,7 @@
           python = pkgs.python312.withPackages (ps: [
             ps.flask
             ps.gunicorn
+            ps.markdown
             ps.pytest
             ps.ruff
           ]);
@@ -97,6 +99,7 @@
         let
           python = pkgs.python312.withPackages (ps: [
             ps.flask
+            ps.markdown
             ps.pytest
           ]);
         in
