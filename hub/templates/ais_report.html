@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}AIS report · 3GPP Hub{% endblock %}
+{% block content %}
+  <h1>AIS report</h1>
+  <p class="sub">NESAS SCAS baseline update report (AIS N2 refinements vs. the newest SCAS editions).</p>
+
+  {% if not available %}
+    <p class="notice">No report available.</p>
+    <div class="card">
+      <p>
+        No report has been generated yet (or <code>latest.json</code> is missing/invalid at
+        <code>{{ latest_json }}</code>). Run the <strong>ais_report</strong> job to generate it:
+        place the AIS N2 PDF and the Verzeichnisse PDF in <code>state/ais/</code>, rebuild the
+        SCAS database, then run the <code>ais_report</code> job (see the Operations/Actions
+        Run button, or <code>python -m hub -c config.toml run ais_report</code>). It writes
+        <code>state/reports/latest.md</code> and <code>state/reports/latest.json</code>, which this page reads.
+      </p>
+    </div>
+  {% else %}
+    <p class="muted">
+      Generated {{ meta.generated_at or "—" }}
+      · AIS version {{ meta.ais_version or "—" }}
+      · Verzeichnisse {{ meta.verz_old_filename or meta.verz_old or "—" }}
+      · {{ meta.warnings | length }} warning{% if meta.warnings | length != 1 %}s{% endif %}
+      · <a href="{{ url_for('aisreport.report_md') }}">Full Markdown report</a>
+    </p>
+
+    {% if meta.warnings %}
+      <div class="notice error">
+        <ul>
+          {% for warning in meta.warnings %}
+            <li>{{ warning }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    <h2>Specs</h2>
+    {% if report.specs %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Spec</th>
+              <th>Old approved</th>
+              <th>New</th>
+              <th>Status</th>
+              <th>Changed/Added/Removed/Unchanged</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for spec in report.specs %}
+              <tr>
+                <td>
+                  <strong>{{ spec.key or spec.doc_number or spec.db_doc_number or "—" }}</strong>
+                  {% if spec.doc_number and spec.doc_number != spec.key %}<div class="muted">{{ spec.doc_number }}</div>{% endif %}
+                  {% if spec.db_doc_number %}<div class="muted">{{ spec.db_doc_number }}</div>{% endif %}
+                </td>
+                <td>{{ spec.old_ver if spec.old_ver is not none else "—" }}</td>
+                <td>{{ spec.new_ver if spec.new_ver is not none else "—" }}</td>
+                <td>{{ spec.status or "—" }}</td>
+                <td>{{ spec.changed if spec.changed is not none else "—" }} / {{ spec.added if spec.added is not none else "—" }} / {{ spec.removed if spec.removed is not none else "—" }} / {{ spec.unchanged if spec.unchanged is not none else "—" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="notice">No specs in this report.</p>
+    {% endif %}
+
+    <h2>Refinements</h2>
+    {% if report.refinements %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Refinement</th>
+              <th>Test</th>
+              <th>Valid as of</th>
+              <th>Baseline (old_ver → new_ver)</th>
+              <th>Baseline changed?</th>
+              <th>Verdict</th>
+              <th>Links</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for refinement in report.refinements %}
+              <tr>
+                <td>
+                  <strong>{{ refinement.refinement_id or "—" }}</strong>
+                  {% if refinement.doc_number %}<div class="muted">{{ refinement.doc_number }}</div>{% endif %}
+                  {% if refinement.db_doc_number and refinement.db_doc_number != refinement.doc_number %}<div class="muted">{{ refinement.db_doc_number }}</div>{% endif %}
+                  {% if refinement.truncated %}<div><span class="pill warn">truncated</span></div>{% endif %}
+                </td>
+                <td>
+                  {{ refinement.test_name or "—" }}
+                  {% if refinement.section_nr %}<div class="muted">§{{ refinement.section_nr }}</div>{% endif %}
+                </td>
+                <td>{{ refinement.valid_as_of or "—" }}</td>
+                <td>{{ refinement.old_ver if refinement.old_ver is not none else "—" }} → {{ refinement.new_ver if refinement.new_ver is not none else "—" }}</td>
+                <td>{% if refinement.baseline_changed %}yes{% else %}no{% endif %}</td>
+                <td>{% if refinement.verdict %}<span class="pill">{{ refinement.verdict }}</span>{% else %}—{% endif %}</td>
+                <td>
+                  {% if refinement.compare_url or refinement.test_url %}
+                    {% if refinement.compare_url %}<a href="{{ refinement.compare_url }}">Compare</a>{% endif %}
+                    {% if refinement.test_url %}{% if refinement.compare_url %} · {% endif %}<a href="{{ refinement.test_url }}">Test</a>{% endif %}
+                  {% elif refinement.old_doc or refinement.new_doc %}
+                    <span class="muted">{{ refinement.old_doc or "—" }} → {{ refinement.new_doc or "—" }}</span>
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="notice">No refinements in this report.</p>
+    {% endif %}
+  {% endif %}
+{% endblock %}

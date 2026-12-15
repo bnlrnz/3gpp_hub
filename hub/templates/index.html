@@ -41,6 +41,23 @@
   <h2>Operations</h2>
   {% include "_operations.html" %}
 
+  <h2>AIS report</h2>
+  <div class="card">
+    {% if ais_summary %}
+      <p>
+        Latest AIS report generated {{ ais_summary.generated_at or "—" }} —
+        {% if ais_summary.verdict_counts %}
+          {% for verdict, count in ais_summary.verdict_counts.items() %}{{ verdict }}: {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}
+        {% else %}
+          no refinements
+        {% endif %}
+      </p>
+      <p class="muted"><a href="{{ url_for('aisreport.page') }}">Open AIS report</a></p>
+    {% else %}
+      <p class="muted">No AIS report yet. <a href="{{ url_for('aisreport.page') }}">Open AIS report</a></p>
+    {% endif %}
+  </div>
+
   {% if views %}
   <h2>Latest analytics</h2>
   <div class="gallery">

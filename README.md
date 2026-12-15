@@ -24,6 +24,7 @@ hub/feed.py          change feed and watchlist
 hub/health.py        service health and local inventory
 hub/actions.py       allow-listed actions and audit
 hub/auth.py          operator session and CSRF
+hub/aisreport.py     AIS/NESAS report page (state/reports/latest.json)
 hub/analytics.py     cached statistics runs
 hub/analytics_spec.py parameter schemas for the statistics CLIs
 hub/web.py           landing page, feature pages and run buttons
@@ -89,6 +90,9 @@ Feature pages:
   categories (static/timelines/tables/topics), and “Download visible”
   bundles the currently shown views (with `.txt` sidecars) into a
   timestamped zip. See `docs/ANALYTICS.md`.
+- `/ais-report` — the latest AIS/NESAS report from `state/reports/latest.json`
+  (spec and refinement tables, SCAS Browser links, `/ais-report/report.md`
+  for the full Markdown); see “AIS report” below.
 
 ## SCAS updates
 
@@ -106,6 +110,20 @@ copy, one interface-only change is needed there: read the database and
 `update.log` paths from `scas_browser.ini` (falling back to the current
 defaults). Until then, set `viewer_database` to the browser's copy and the
 landing page will flag the divergence.
+
+## AIS report
+
+The manual `ais_report` command job (see the commented-out `[jobs.ais_report]`
+and `[actions.ais_report]` in `config.example.toml`; no schedule, regenerated
+only 2–3×/year) runs the doc processor's `nesas_report.py` with a
+pymupdf-capable python (the processor's nix wrapper / `nix develop` python)
+against `state/scas/scas.db` and the `state/ais/` inputs
+(`Verzeichnisse.pdf`, `AIS_N2.pdf`). It writes `state/reports/latest.md` plus
+a `latest.json` sidecar. The read-only `/ais-report` page renders that JSON
+as spec/refinement tables with SCAS Browser compare/test links, and
+`/ais-report/report.md` serves the full Markdown; the landing page shows a
+tile with the generation time and refinement verdict counts. With no
+`latest.json` the page explains how to run the job instead of failing.
 
 ## Mail and watchlist
 

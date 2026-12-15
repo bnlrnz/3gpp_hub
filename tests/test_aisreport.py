@@ -1,0 +1,214 @@
+import json
+from pathlib import Path
+
+from hub import aisreport
+from hub.config import Job, load
+from hub.web import create_app
+
+
+def make_config(tmp_path: Path, browser: bool = True):
+    apps = """
+[[apps]]
+name = "SCAS Browser"
+url = "https://scas.example/"
+description = "Browse SCAS"
+""" if browser else ""
+    path = tmp_path / "config.toml"
+    path.write_text(f"""
+[state]
+dir = "state"
+{apps}
+[jobs.ping]
+type = "command"
+command = ["true"]
+""")
+    return load(path)
+
+
+def fixture_payload():
+    return {
+        "generated_at": "2026-12-15T10:00:00+00:00",
+        "inputs": {
+            "verz_old": "/srv/state/ais/Verzeichnisse.pdf",
+            "verz_new": None,
+            "new_source": "latest",
+            "ais_version": "AIS-N2-2026-04",
+        },
+        "specs": [
+            {
+                "key": "33.117",
+                "doc_number": "33.117",
+                "db_doc_number": "33117",
+                "old_ver": "17.0.0",
+                "new_ver": "17.1.0",
+                "status": "changed",
+                "changed": 2,
+                "added": 1,
+                "removed": 0,
+                "unchanged": 40,
+            }
+        ],
+        "refinements": [
+            {
+                "refinement_id": "AIS-33117-001",
+                "doc_number": "33.117",
+                "db_doc_number": "33117",
+                "section_nr": "4.2.3.2.3",
+                "test_name": "TC_SCAS_01",
+                "valid_as_of": "2026-04-01",
+                "old_ver": "17.0.0",
+                "new_ver": "17.1.0",
+                "old_doc": "33117-k10",
+                "new_doc": "33117-k20",
+                "baseline_changed": True,
+                "changed_fields": ["text"],
+                "verdict": "covered_identical",
+                "truncated": True,
+                "spans": [
+                    {
+                        "field": "text",
+                        "kind": "replacement",
+                        "text": "old wording",
+                        "verdict": "covered_identical",
+                    }
+                ],
+            }
+        ],
+        "non_scas": [],
+        "warnings": ["one warning"],
+    }
+
+
+def write_report(config, payload=None, markdown="# AIS report\n\nbody\n"):
+    reports = config.state_dir / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    if payload is not None:
+        (reports / "latest.json").write_text(json.dumps(payload))
+    if markdown is not None:
+        (reports / "latest.md").write_text(markdown)
+    return reports
+
+
+def test_no_latest_json_renders_unavailable_page(tmp_path):
+    config = make_config(tmp_path)
+    response = create_app(config).test_client().get("/ais-report")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "no report" in body.lower()
+    assert "ais_report" in body
+
+
+def test_invalid_latest_json_renders_unavailable_page(tmp_path):
+    config = make_config(tmp_path)
+    reports = config.state_dir / "reports"
+    reports.mkdir(parents=True)
+    (reports / "latest.json").write_text("{not json")
+    response = create_app(config).test_client().get("/ais-report")
+    assert response.status_code == 200
+    assert "no report" in response.get_data(as_text=True).lower()
+
+
+def test_report_page_renders_specs_refinements_and_links(tmp_path):
+    config = make_config(tmp_path)
+    write_report(config, fixture_payload())
+    response = create_app(config).test_client().get("/ais-report")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    # meta line
+    assert "2026-12-15T10:00:00+00:00" in body
+    assert "AIS-N2-2026-04" in body
+    assert "Verzeichnisse.pdf" in body
+    assert "1 warning" in body
+    # spec row
+    assert "33.117" in body
+    assert "17.0.0" in body
+    assert "changed" in body
+    # refinement row: id, verdict, truncated note, browser links (trailing
+    # slash on the configured browser URL is stripped)
+    assert "AIS-33117-001" in body
+    assert "covered_identical" in body
+    assert "truncated" in body
+    assert "/33117/33117-k10/33117-k20#4.2.3.2.3" in body
+    assert "https://scas.example/33117/33117-k10/33117-k20#4.2.3.2.3" in body
+    assert "https://scas.example/33117/33117-k20#4.2.3.2.3" in body
+    assert "Compare" in body
+    assert ">Test<" in body
+    # full markdown link
+    assert "/ais-report/report.md" in body
+
+
+def test_report_page_without_browser_shows_plain_doc_ids(tmp_path):
+    config = make_config(tmp_path, browser=False)
+    write_report(config, fixture_payload())
+    body = create_app(config).test_client().get("/ais-report").get_data(as_text=True)
+    assert "AIS-33117-001" in body
+    assert "33117-k10" in body
+    assert "33117-k20" in body
+    assert "/33117/33117-k10/33117-k20" not in body
+    assert ">Compare<" not in body
+
+
+def test_report_md_serves_file_and_404s_when_missing(tmp_path):
+    config = make_config(tmp_path)
+    client = create_app(config).test_client()
+    assert client.get("/ais-report/report.md").status_code == 404
+
+    write_report(config, fixture_payload())
+    response = client.get("/ais-report/report.md")
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "# AIS report\n\nbody\n"
+
+
+def test_latest_summary_and_index_tile(tmp_path):
+    config = make_config(tmp_path)
+    assert aisreport.latest_summary(config) is None
+
+    write_report(config, fixture_payload())
+    summary = aisreport.latest_summary(config)
+    assert summary is not None
+    assert summary["generated_at"] == "2026-12-15T10:00:00+00:00"
+    assert summary["verdict_counts"] == {"covered_identical": 1}
+    assert summary["specs_count"] == 1
+    assert summary["refinements_count"] == 1
+    assert summary["warnings_count"] == 1
+
+    body = create_app(config).test_client().get("/").get_data(as_text=True)
+    assert "/ais-report" in body
+    assert "2026-12-15T10:00:00+00:00" in body
+    assert "covered_identical: 1" in body
+
+
+def test_command_job_without_schedule_defaults_to_manual():
+    job = Job(name="ais_report", type="command", command=["true"], timeout=900)
+    assert job.schedule == "manual"
+
+
+def test_example_ais_report_job_and_action_parse(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("""
+[state]
+dir = "state"
+
+[jobs.ais_report]
+type = "command"
+command = ["python3", "/opt/scas_doc_processor/nesas_report.py", "--db", "./state/scas/scas.db", "--verz-old", "./state/ais/Verzeichnisse.pdf", "--ais-pdf", "./state/ais/AIS_N2.pdf", "--out", "./state/reports/latest.md", "--json", "./state/reports/latest.json"]
+timeout = 900
+
+[actions.ais_report]
+label = "Generate AIS report"
+type = "job"
+job = "ais_report"
+confirm = true
+timeout = 900
+""")
+    config = load(path)
+    job = config.jobs["ais_report"]
+    assert job.type == "command"
+    assert job.schedule == "manual"
+    assert job.timeout == 900
+    assert job.command[1].endswith("nesas_report.py")
+    assert "--json" in job.command
+    action = config.actions["ais_report"]
+    assert action.type == "job"
+    assert action.job == "ais_report"
+    assert action.confirm is True

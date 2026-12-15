@@ -67,6 +67,19 @@ icon = "logos/sa3-doc-manager.svg"
 # command = ["/run/current-system/sw/bin/python3", "/opt/3gpp_spec_butler/scripts/update_spec_titles.py", "--all-series"]
 # timeout = 3600
 
+# AIS/NESAS report: manual only (no schedule; Job.schedule defaults to
+# "manual"), regenerated 2-3x/year when a new AIS N2 / Verzeichnisse edition
+# lands. Put AIS_N2.pdf and Verzeichnisse.pdf in <state>/ais/ first. The
+# interpreter must have pymupdf — use the scas_doc_processor's nix wrapper /
+# `nix develop` python (in its dev shell `python` has pymupdf), not a bare
+# system python3. Paths below are relative to the hub working directory;
+# adjust them to your state dir. Writes state/reports/latest.md + latest.json.
+# [jobs.ais_report]
+# description = "Generate the AIS/NESAS SCAS baseline update report"
+# type = "command"
+# command = ["python3", "/opt/scas_doc_processor/nesas_report.py", "--db", "./state/scas/scas.db", "--verz-old", "./state/ais/Verzeichnisse.pdf", "--ais-pdf", "./state/ais/AIS_N2.pdf", "--out", "./state/reports/latest.md", "--json", "./state/reports/latest.json"]
+# timeout = 900
+
 # --- Mail ---------------------------------------------------------------
 # Mail is sent only when a daily run finds new document versions or a job
 # fails. Credentials are read from HUB_SMTP_USERNAME and HUB_SMTP_PASSWORD so
@@ -126,6 +139,14 @@ cookie_secure = false
 # job = "scas_update"
 # confirm = true
 # timeout = 3600
+
+# [actions.ais_report]
+# label = "Generate AIS report"
+# description = "Regenerate the AIS/NESAS report (latest.md/latest.json) from state/ais inputs"
+# type = "job"
+# job = "ais_report"
+# confirm = true
+# timeout = 900
 
 # [actions.butler_refresh]
 # label = "Refresh Spec Butler catalog"
