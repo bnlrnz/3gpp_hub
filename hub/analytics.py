@@ -48,6 +48,7 @@ from .analytics_spec import (
     artifact_caption,
     artifact_tags,
     choice_values,
+    current_date_iso,
     get_recipe,
     public_recipes_for,
     recipes_for,
@@ -508,6 +509,21 @@ def validate_params(recipe: dict, raw: dict | None) -> dict:
     if range_params:
         start_name, end_name = range_params
         start, end = params.get(start_name), params.get(end_name)
+        if not start and not end:
+            # Neither date given: fall back to the recipe's default range
+            # (2016-01-01 to the current date), refreshing a "today"
+            # default rather than reusing the import-time value.
+            by_name = {param["name"]: param for param in recipe["params"]}
+            end_param = by_name.get(end_name) or {}
+            start = (by_name.get(start_name) or {}).get("default") or None
+            end = (
+                current_date_iso()
+                if end_param.get("date_default") == "today"
+                else end_param.get("default") or None
+            )
+            if start and end:
+                params[start_name] = start
+                params[end_name] = end
         if bool(start) != bool(end):
             raise ValueError(f"{start_name} and {end_name} must be given together")
         if start and end and start > end:

@@ -10,7 +10,16 @@ from __future__ import annotations
 import copy
 import re
 import tomllib
+from datetime import date
 from pathlib import Path
+
+# Default analytics range: from 2016-01-01 through the current date.
+DEFAULT_START_DATE = "2016-01-01"
+
+
+def current_date_iso() -> str:
+    """Today's date as YYYY-MM-DD (the default analytics end date)."""
+    return date.today().isoformat()
 
 # Mirrors gppstats.charts in 3gpp_stats: static PNG keys for `plot` and the
 # (superset) animation keys for `animate`.  Keys dropped upstream
@@ -610,25 +619,31 @@ def _figsize():
 
 
 def _countries_range_params(prefix: str) -> list[dict]:
-    """Start/end date params for the country charts (both or neither)."""
+    """Start/end date params for the country charts (both or neither).
+
+    Pre-filled with the default range 2016-01-01 to the current date; the
+    end default is marked ``date_default="today"`` so the page and the
+    validator can refresh it instead of freezing the import-time date.
+    """
     return [
         _param(
             f"{prefix}start",
             "From date",
-            default="",
+            default=DEFAULT_START_DATE,
             flag=f"--{prefix.replace('_', '-')}start" if prefix else "--start",
             nullable=True,
             pattern=r"\d{4}-\d{2}-\d{2}",
-            help="Start date YYYY-MM-DD; give both dates or neither.",
+            help="Start date YYYY-MM-DD; defaults to 2016-01-01. Give both dates.",
         ),
         _param(
             f"{prefix}end",
             "To date",
-            default="",
+            default=current_date_iso(),
             flag=f"--{prefix.replace('_', '-')}end" if prefix else "--end",
             nullable=True,
             pattern=r"\d{4}-\d{2}-\d{2}",
-            help="End date YYYY-MM-DD; give both dates or neither.",
+            help="End date YYYY-MM-DD; defaults to the current date. Give both dates.",
+            date_default="today",
         ),
     ]
 
@@ -1071,6 +1086,8 @@ def public_recipes_for(kind: str, tool=None) -> list[dict]:
         params = []
         for param in recipe["params"]:
             param = copy.deepcopy(param)
+            if param.get("date_default") == "today":
+                param["default"] = current_date_iso()
             if param["type"] == "meeting":
                 choices = meeting_choices(getattr(tool, "data_dir", None))
                 if choices:
@@ -1106,7 +1123,9 @@ __all__ = [
     "ARTIFACT_CATEGORIES",
     "CATEGORY_LABELS",
     "CHART_KEYS",
+    "DEFAULT_START_DATE",
     "KIND_CAPTIONS",
+    "current_date_iso",
     "artifact_tags",
     "RECIPES",
     "STATIC_CHART_KEYS",

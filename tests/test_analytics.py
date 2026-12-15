@@ -3,6 +3,7 @@ import os
 import re
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -996,6 +997,35 @@ def test_all_recipe_passes_countries_range(tmp_path):
     assert argv[argv.index("--countries-end") + 1] == "2024-12-31"
     with pytest.raises(ValueError, match="together"):
         analytics.validate_params(recipe, {"countries_end": "2024-12-31"})
+
+
+def test_country_recipes_default_to_2016_through_today(tmp_path):
+    config = make_config(tmp_path)
+    tool = config.analytics.tools[0]
+    today = date.today().isoformat()
+    ranges = {
+        "sa3.countries": ("start", "end", "--start", "--end"),
+        "sa3.all": ("countries_start", "countries_end", "--countries-start", "--countries-end"),
+    }
+    # The form is pre-filled with the default range for both recipes.
+    public = {recipe["id"]: recipe for recipe in public_recipes_for(tool.kind, tool)}
+    for recipe_id, (start_name, end_name, start_flag, end_flag) in ranges.items():
+        defaults = {p["name"]: p["default"] for p in public[recipe_id]["params"]}
+        assert defaults[start_name] == "2016-01-01"
+        assert defaults[end_name] == today
+
+        # Omitting both dates (e.g. a scripted run) uses the same range.
+        recipe = get_recipe(recipe_id)
+        params = analytics.validate_params(recipe, {})
+        assert params[start_name] == "2016-01-01"
+        assert params[end_name] == today
+        argv = analytics.build_command(tool, recipe, params, tmp_path / "out")
+        assert argv[argv.index(start_flag) + 1] == "2016-01-01"
+        assert argv[argv.index(end_flag) + 1] == today
+
+        # Giving only one date is still rejected.
+        with pytest.raises(ValueError, match="together"):
+            analytics.validate_params(recipe, {start_name: "2025-01-01"})
 
 
 def test_run_now_countries_and_all_include_country_artifacts(tmp_path):
