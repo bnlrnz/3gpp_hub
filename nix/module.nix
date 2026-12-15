@@ -48,7 +48,7 @@ let
   # (GPPSTATS_DATA_DIR/cache/db); see services.3gpp-stats in 3gpp_stats.
   statsDataDir = lib.findFirst (_: true) null analyticsDataDirs;
 
-  actions = lib.mapAttrs (
+  actions = (lib.mapAttrs (
     _: action:
     lib.filterAttrs (_: value: value != null) {
       inherit (action)
@@ -68,26 +68,67 @@ let
         headers
         ;
     }
-  ) cfg.actions;
+  ) cfg.actions)
+  // aisReportAction;
 
-  jobs = lib.mapAttrs (
-    _: job:
-    lib.filterAttrs (_: value: value != null) {
-      inherit (job)
-        description
-        type
-        schedule
-        command
-        cwd
-        env
-        timeout
-        downloader
-        scas_list
-        processor
-        viewer_database
-        ;
-    }
-  ) cfg.jobs;
+  # Manual AIS report job: downloads AIS N2 (always) and the
+  # Verzeichnisse snapshot (once, unless refreshVerzeichnisse), ingests
+  # AIS into the canonical SCAS DB and regenerates latest.md/latest.json
+  # under <stateDir>/reports for the /ais-report page.
+  aisReportJob =
+    lib.optionalAttrs cfg.aisReport.enable {
+      ais_report = {
+        description = "Download AIS N2/Verzeichnisse PDFs, ingest AIS into the SCAS DB and regenerate the report";
+        type = "command";
+        schedule = "manual";
+        command =
+          [
+            cfg.aisReport.python
+            cfg.aisReport.script
+            "--db"
+            "${cfg.stateDir}/scas/scas.db"
+            "--ais-dir"
+            "${cfg.stateDir}/ais"
+            "--out-dir"
+            "${cfg.stateDir}/reports"
+          ]
+          ++ lib.optional cfg.aisReport.refreshVerzeichnisse "--refresh-verzeichnisse";
+        timeout = cfg.aisReport.timeout;
+      };
+    };
+
+  aisReportAction =
+    lib.optionalAttrs cfg.aisReport.enable {
+      ais_report = {
+        label = "Generate AIS report";
+        description = "Download AIS N2, ingest into the SCAS DB and regenerate the report";
+        type = "job";
+        job = "ais_report";
+        confirm = true;
+        timeout = cfg.aisReport.timeout;
+      };
+    };
+
+  jobs =
+    (lib.mapAttrs (
+      _: job:
+      lib.filterAttrs (_: value: value != null) {
+        inherit (job)
+          description
+          type
+          schedule
+          command
+          cwd
+          env
+          timeout
+          downloader
+          scas_list
+          processor
+          viewer_database
+          ;
+      }
+    ) cfg.jobs)
+    // aisReportJob;
 
   configFile = (pkgs.formats.toml { }).generate "3gpp-hub.toml" {
     server = {
@@ -499,6 +540,40 @@ in
       };
     };
 
+    aisReport = {
+      enable = lib.mkEnableOption "the manual AIS/NESAS report job (download PDFs, ingest AIS N2, regenerate the report for /ais-report)";
+
+      script = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = "Path to ais_report_update.py from the scas_doc_processor flake package. Required when aisReport.enable is set.";
+      };
+      python = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          Interpreter with pymupdf available, used to run the AIS report
+          script. Required when aisReport.enable is set.
+        '';
+      };
+      refreshVerzeichnisse = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Re-download the Verzeichnisse PDF on every run. The default
+          keeps the first-downloaded snapshot in <stateDir>/ais, which
+          defines the "old approved" baseline of the current review
+          cycle; enable this to roll over to a newly published
+          Verzeichnisse.
+        '';
+      };
+      timeout = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 900;
+        description = "Seconds before the AIS report job is stopped.";
+      };
+    };
+
     auth = {
       operatorTokenFile = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
@@ -647,7 +722,21 @@ in
 
   config = lib.mkIf cfg.enable {
     assertions =
-      lib.mapAttrsToList (name: job: {
+      [
+        {
+          assertion = !cfg.aisReport.enable || (cfg.aisReport.script != null && cfg.aisReport.python != null);
+          message = "services.3gpp-hub.aisReport: script and python are required when enabled.";
+        }
+        {
+          assertion = !cfg.aisReport.enable || !(builtins.hasAttr "ais_report" cfg.jobs);
+          message = "services.3gpp-hub.aisReport: do not also define jobs.ais_report manually; aisReport generates it.";
+        }
+        {
+          assertion = !cfg.aisReport.enable || !(builtins.hasAttr "ais_report" cfg.actions);
+          message = "services.3gpp-hub.aisReport: do not also define actions.ais_report manually; aisReport generates it.";
+        }
+      ]
+      ++ lib.mapAttrsToList (name: job: {
         assertion =
           job.type != "scas" || (job.downloader != null && job.scas_list != null && job.processor != null);
         message = "services.3gpp-hub.jobs.${name}: scas jobs need downloader, scas_list and processor.";
@@ -671,6 +760,9 @@ in
 
     systemd.tmpfiles.rules = [
       "d ${cfg.stateDir} 0750 ${cfg.user} ${cfg.group} -"
+      "d ${cfg.stateDir}/ais 0750 ${cfg.user} ${cfg.group} -"
+      "d ${cfg.stateDir}/reports 0750 ${cfg.user} ${cfg.group} -"
+      "d ${cfg.stateDir}/scas 0750 ${cfg.user} ${cfg.group} -"
     ];
 
     systemd.services."3gpp-hub" = {

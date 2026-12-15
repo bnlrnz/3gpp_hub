@@ -8,6 +8,42 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+STATIC_DIR = Path(__file__).parent / "static"
+
+# Naive slugification maps "SA3 Document Manager" to "sa3-document-manager",
+# but the shipped logo is "sa3-doc-manager.svg"; prefer the known alias.
+_ICON_SLUG_ALIASES = {
+    "sa3-document-manager": "sa3-doc-manager",
+}
+
+
+def slugify_app_name(name: str) -> str:
+    """Lowercase *name* with runs of non-alphanumerics folded to ``-``."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")
+
+
+def default_app_icon(name: str, static_dir: Path | str | None = None) -> str:
+    """Return ``logos/<slug>.svg`` for *name* if that file exists, else ``""``.
+
+    The slug is the lowercased name with spaces turned into ``-``
+    (e.g. "Spec Butler" -> "spec-butler", "SCAS Browser" -> "scas-browser"),
+    with known aliases (see ``_ICON_SLUG_ALIASES``) tried first.
+    """
+    slug = slugify_app_name(name)
+    if not slug:
+        return ""
+    base = Path(static_dir) if static_dir is not None else STATIC_DIR
+    candidates = list(dict.fromkeys([_ICON_SLUG_ALIASES.get(slug, slug), slug]))
+    for candidate in candidates:
+        if (base / "logos" / f"{candidate}.svg").is_file():
+            return f"logos/{candidate}.svg"
+    return ""
+
+
+def resolve_app_icon(name: str, icon: str = "") -> str:
+    """Explicit *icon* wins; otherwise fall back to :func:`default_app_icon`."""
+    return icon or default_app_icon(name)
+
 
 @dataclass
 class App:
@@ -18,6 +54,10 @@ class App:
     status_url: str = ""
     category: str = ""
     icon: str = ""  # path under hub/static/, e.g. "logos/spec-butler.svg"
+
+    def __post_init__(self) -> None:
+        if not self.icon:
+            self.icon = default_app_icon(self.name)
 
 
 @dataclass

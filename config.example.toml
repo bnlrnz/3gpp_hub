@@ -74,10 +74,16 @@ icon = "logos/sa3-doc-manager.svg"
 # `nix develop` python (in its dev shell `python` has pymupdf), not a bare
 # system python3. Paths below are relative to the hub working directory;
 # adjust them to your state dir. Writes state/reports/latest.md + latest.json.
+# Manual trigger only (no schedule): the wrapper downloads AIS N2
+# (always) and the Verzeichnisse PDF (only when missing in state/ais/,
+# or with --refresh-verzeichnisse for a new review cycle), ingests AIS
+# into the canonical SCAS DB and regenerates latest.md/latest.json for
+# the /ais-report page. The interpreter needs pymupdf (e.g. the
+# scas_doc_processor nix dev-shell python).
 # [jobs.ais_report]
-# description = "Generate the AIS/NESAS SCAS baseline update report"
+# description = "Download AIS/Verzeichnisse PDFs, ingest AIS and regenerate the NESAS report"
 # type = "command"
-# command = ["python3", "/opt/scas_doc_processor/nesas_report.py", "--db", "./state/scas/scas.db", "--verz-old", "./state/ais/Verzeichnisse.pdf", "--ais-pdf", "./state/ais/AIS_N2.pdf", "--out", "./state/reports/latest.md", "--json", "./state/reports/latest.json"]
+# command = ["python3", "/opt/scas_doc_processor/ais_report_update.py", "--db", "./state/scas/scas.db", "--ais-dir", "./state/ais", "--out-dir", "./state/reports"]
 # timeout = 900
 
 # --- Mail ---------------------------------------------------------------

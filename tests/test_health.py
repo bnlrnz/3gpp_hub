@@ -281,3 +281,62 @@ category = "Specifications"
     assert "5.0 ms" in body
     assert "33.511" in body
     assert "amf" in body
+
+
+def test_health_services_carry_resolved_icons(tmp_path, monkeypatch):
+    config = make_config(tmp_path, """
+[state]
+dir = "state"
+
+[[apps]]
+name = "Spec Butler"
+url = "http://butler.example"
+health_url = "http://butler.example/healthz"
+
+[[apps]]
+name = "SCAS Browser"
+url = "http://scas.example"
+health_url = "http://scas.example/healthz"
+icon = "logos/hub.svg"
+
+[[apps]]
+name = "Unknown Tool"
+url = ""
+""")
+    monkeypatch.setattr(health, "_probe", lambda url, timeout=2.0: (200, 1.0, None))
+    result = health.collect_health(config)
+    icons = {service["name"]: service["icon"] for service in result["services"]}
+    assert icons == {
+        "Spec Butler": "logos/spec-butler.svg",
+        "SCAS Browser": "logos/hub.svg",
+        "Unknown Tool": "",
+    }
+
+
+def test_health_page_service_rows_show_icons(tmp_path, monkeypatch):
+    config = make_config(tmp_path, """
+[state]
+dir = "state"
+
+[[apps]]
+name = "Spec Butler"
+url = "http://butler.example"
+health_url = "http://butler.example/healthz"
+
+[[apps]]
+name = "SA3 Document Manager"
+url = "http://sa3.example"
+health_url = "http://sa3.example/health"
+""")
+    monkeypatch.setattr(health, "_probe", lambda url, timeout=2.0: (200, 5.0, None))
+    response = create_app(config).test_client().get("/health")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    for icon, name in [
+        ("logos/spec-butler.svg", "Spec Butler"),
+        ("logos/sa3-doc-manager.svg", "SA3 Document Manager"),
+    ]:
+        src = f'/static/{icon}"'
+        assert src in body
+        assert body.find(src) < body.find(f"<strong>{name}</strong>")
+    assert body.count('class="app-icon"') == 2

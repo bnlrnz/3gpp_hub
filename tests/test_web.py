@@ -50,6 +50,63 @@ def test_index_lists_apps_and_jobs(tmp_path):
     assert "Latest analytics" in body
 
 
+def make_config_no_icons(tmp_path: Path):
+    path = tmp_path / "config.toml"
+    path.write_text("""
+[state]
+dir = "state"
+
+[auth]
+operator_token = "test-token"
+
+[[apps]]
+name = "Spec Butler"
+url = "https://butler.example"
+description = "Specs"
+
+[[apps]]
+name = "SCAS Browser"
+url = "https://scas.example"
+description = "SCAS"
+
+[[apps]]
+name = "SA3 Document Manager"
+url = "https://sa3.example"
+description = "Meetings"
+
+[[apps]]
+name = "Unknown Tool"
+url = "https://unknown.example"
+description = "No logo"
+""")
+    return load(path)
+
+
+def test_index_tile_icons_fallback_without_explicit_icon(tmp_path):
+    app = create_app(make_config_no_icons(tmp_path))
+    body = app.test_client().get("/").get_data(as_text=True)
+    for icon, name in [
+        ("logos/spec-butler.svg", "Spec Butler"),
+        ("logos/scas-browser.svg", "SCAS Browser"),
+        ("logos/sa3-doc-manager.svg", "SA3 Document Manager"),
+    ]:
+        src = f'/static/{icon}"'
+        assert f'class="app-icon" src="{src}' in body or src in body
+        assert body.find(src) < body.find(f"<strong>{name}</strong>")
+    # Unknown app falls back to no icon img at all.
+    assert '<strong>Unknown Tool</strong>' in body
+    assert body.count('class="app-icon"') == 3
+
+
+def test_index_tile_explicit_icon_takes_precedence(tmp_path):
+    config = make_config(tmp_path)
+    config.apps[0].icon = "logos/hub.svg"
+    body = create_app(config).test_client().get("/").get_data(as_text=True)
+    tile = body[body.find("Spec Butler") - 200:body.find("Spec Butler")]
+    assert "/static/logos/hub.svg" in tile
+    assert "/static/logos/spec-butler.svg" not in body
+
+
 def test_index_shows_watched_change(tmp_path):
     from hub import feed
 

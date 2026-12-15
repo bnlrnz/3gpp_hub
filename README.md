@@ -115,11 +115,16 @@ landing page will flag the divergence.
 
 The manual `ais_report` command job (see the commented-out `[jobs.ais_report]`
 and `[actions.ais_report]` in `config.example.toml`; no schedule, regenerated
-only 2–3×/year) runs the doc processor's `nesas_report.py` with a
-pymupdf-capable python (the processor's nix wrapper / `nix develop` python)
-against `state/scas/scas.db` and the `state/ais/` inputs
-(`Verzeichnisse.pdf`, `AIS_N2.pdf`). It writes `state/reports/latest.md` plus
-a `latest.json` sidecar. The read-only `/ais-report` page renders that JSON
+only 2–3×/year) runs the doc processor's `ais_report_update.py` with a
+pymupdf-capable python (the processor's nix wrapper / `nix develop` python).
+The wrapper downloads AIS N2 into `state/ais/` (always) and the Verzeichnisse
+PDF (only when missing — it is the review cycle's "old approved" snapshot;
+`--refresh-verzeichnisse` rolls it over), ingests AIS into
+`state/scas/scas.db`, and writes `state/reports/latest.md` plus a
+`latest.json` sidecar. The read-only `/ais-report` page renders that JSON.
+In NixOS, set `services."3gpp-hub".aisReport.enable` with `script` (path to
+`ais_report_update.py`) and `python` (pymupdf-capable interpreter) to generate
+this job and its Run-button action instead of hand-writing the argv.
 as spec/refinement tables with SCAS Browser compare/test links, and
 `/ais-report/report.md` serves the full Markdown; the landing page shows a
 tile with the generation time and refinement verdict counts. With no

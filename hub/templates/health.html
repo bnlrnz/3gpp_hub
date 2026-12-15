@@ -31,7 +31,10 @@
     <div class="grid cols-auto">
       {% for service in health.services %}
         <div class="card">
-          <strong>{{ service.name }}</strong>
+          <span class="app-head service-head">
+            {% if service.icon %}<img class="app-icon" src="{{ url_for('static', filename=service.icon) }}" alt="" width="28" height="28">{% endif %}
+            <strong>{{ service.name }}</strong>
+          </span>
           <div class="muted">{{ service.category or "Uncategorised" }}</div>
           <p>
             {% if service.ok is none %}
@@ -241,6 +244,9 @@
           <span class="pill ok">in sync</span>
         {% endif %}
         <span class="muted">canonical {{ scas.divergence.canonical }} · viewer {{ scas.divergence.viewer }}</span>
+        {% if scas.divergence.ais %}
+        <span class="muted">AIS canonical {{ scas.divergence.ais.canonical }} · viewer {{ scas.divergence.ais.viewer }}</span>
+        {% endif %}
       </p>
     {% endif %}
 

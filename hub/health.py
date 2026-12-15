@@ -20,6 +20,7 @@ from pathlib import Path
 from flask import Blueprint, current_app, jsonify, render_template
 
 from .checks import scas_divergence
+from .config import resolve_app_icon
 from .jobs import JobRunner
 
 bp = Blueprint("health", __name__)
@@ -226,12 +227,17 @@ def _collect_services(config, warnings: list[dict], probe: bool = True) -> list[
     services = []
     for index, app in enumerate(apps):
         url = app.health_url or app.url
+        icon = resolve_app_icon(app.name, getattr(app, "icon", "") or "")
+        base = {
+            "name": app.name,
+            "url": app.url,
+            "health_url": app.health_url,
+            "category": app.category,
+            "icon": icon,
+        }
         if not probe:
             services.append({
-                "name": app.name,
-                "url": app.url,
-                "health_url": app.health_url,
-                "category": app.category,
+                **base,
                 "ok": None,
                 "status_code": None,
                 "latency_ms": None,
@@ -240,10 +246,7 @@ def _collect_services(config, warnings: list[dict], probe: bool = True) -> list[
             continue
         if not url:
             services.append({
-                "name": app.name,
-                "url": app.url,
-                "health_url": app.health_url,
-                "category": app.category,
+                **base,
                 "ok": None,
                 "status_code": None,
                 "latency_ms": None,
@@ -256,10 +259,7 @@ def _collect_services(config, warnings: list[dict], probe: bool = True) -> list[
             detail = f"HTTP {code}" if code is not None else (error or "no response")
             _warn(warnings, f"service:{app.name}", f"health check failed: {detail}")
         services.append({
-            "name": app.name,
-            "url": app.url,
-            "health_url": app.health_url,
-            "category": app.category,
+            **base,
             "ok": ok,
             "status_code": code,
             "latency_ms": latency,

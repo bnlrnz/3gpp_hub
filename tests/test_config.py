@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from hub.config import load
+from hub.config import App, default_app_icon, load, resolve_app_icon, slugify_app_name
 
 
 def write_config(tmp_path: Path, body: str) -> Path:
@@ -33,6 +33,57 @@ command = ["true"]
     assert [app.name for app in config.apps] == ["Butler"]
     assert config.jobs["ping"].command == ["true"]
     assert config.jobs["ping"].schedule == "manual"
+
+
+def test_app_icon_fallback_by_slugified_name():
+    assert slugify_app_name("Spec Butler") == "spec-butler"
+    assert slugify_app_name("SCAS Browser") == "scas-browser"
+    assert default_app_icon("Spec Butler") == "logos/spec-butler.svg"
+    assert default_app_icon("SCAS Browser") == "logos/scas-browser.svg"
+    assert default_app_icon("SA3 Document Manager") == "logos/sa3-doc-manager.svg"
+    assert default_app_icon("No Such App") == ""
+    assert App(name="Spec Butler", url="https://x.example").icon == (
+        "logos/spec-butler.svg"
+    )
+    assert App(name="SA3 Document Manager", url="https://x.example").icon == (
+        "logos/sa3-doc-manager.svg"
+    )
+    assert App(name="No Such App", url="https://x.example").icon == ""
+
+
+def test_app_icon_explicit_takes_precedence(tmp_path):
+    assert resolve_app_icon("Spec Butler", "logos/hub.svg") == "logos/hub.svg"
+    assert App(
+        name="Spec Butler", url="https://x.example", icon="logos/hub.svg"
+    ).icon == "logos/hub.svg"
+    path = write_config(tmp_path, """
+[state]
+dir = "data"
+
+[[apps]]
+name = "Spec Butler"
+url = "https://butler.example"
+
+[[apps]]
+name = "SCAS Browser"
+url = "https://scas.example"
+icon = "logos/hub.svg"
+
+[[apps]]
+name = "SA3 Document Manager"
+url = "https://sa3.example"
+
+[[apps]]
+name = "Unknown Tool"
+url = "https://unknown.example"
+""")
+    config = load(path)
+    assert [app.icon for app in config.apps] == [
+        "logos/spec-butler.svg",
+        "logos/hub.svg",
+        "logos/sa3-doc-manager.svg",
+        "",
+    ]
 
 
 def test_rejects_command_job_without_command(tmp_path):

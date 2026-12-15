@@ -30,7 +30,7 @@
         {% endif %}
         {% if op.divergence %}
           {% if op.divergence.differ %}
-          <div class="warn">data diverges from viewer: canonical {{ op.divergence.canonical }} / viewer {{ op.divergence.viewer }}</div>
+          <div class="warn">data diverges from viewer: canonical {{ op.divergence.canonical }} / viewer {{ op.divergence.viewer }}{% if op.divergence.ais %} · AIS {{ op.divergence.ais.canonical }} vs {{ op.divergence.ais.viewer }}{% endif %}</div>
           {% else %}
           <div class="muted">viewer data matches canonical</div>
           {% endif %}
