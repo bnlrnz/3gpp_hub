@@ -276,9 +276,11 @@ ARTIFACT_CAPTIONS: dict[str, str] = {
         "the room."
     ),
     "host-effect": (
-        "Host-country share of clean contributions per meeting vs mean "
-        "local share. Read: bars above the line and above the country's "
-        "global baseline (sidecar) = home-team boost."
+        "Host-country share of clean contributions per meeting (top, "
+        "diamond = that country's share at non-host meetings) and excess "
+        "over that baseline in pp (bottom). Read the bottom panel: blue "
+        "above zero = home-team boost; a tall top bar alone may just be a "
+        "big contributing country at home."
     ),
     "company-efficiency": (
         "Clean contributions (y) vs distinct F2F delegates summed per "
