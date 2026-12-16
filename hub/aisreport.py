@@ -13,6 +13,7 @@ Markdown file only drops the rendered body and download link.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from collections import Counter
@@ -25,6 +26,16 @@ bp = Blueprint("aisreport", __name__)
 
 BROWSER_APP_NAME = "SCAS Browser"
 DOWNLOAD_NAME = "ais-n2-report.md"
+# Verdict presentation: still_open means the AIS N2 refinement stays as-is;
+# covered_identical/different mean the refinement itself has to change (drop
+# or rework), so they are flagged at a glance.
+VERDICT_LABELS = {"still_open": "KEEP_AS_IS", "keep_as_is": "KEEP_AS_IS"}
+VERDICT_CLASSES = {
+    "still_open": "ok",
+    "keep_as_is": "ok",
+    "covered_identical": "warn",
+    "covered_different": "warn",
+}
 _MARKDOWN_EXTENSIONS = ["tables", "fenced_code", "sane_lists", "toc"]
 _LEADING_H1 = re.compile(r"\A\s*(?:#[ \t]+[^\n]*(?:\n|\Z)|[^\n]+\n[=]+[ \t]*(?:\n|\Z))")
 
@@ -52,13 +63,67 @@ def render_report_markdown(text: str) -> str:
     return markdown.markdown(body, extensions=_MARKDOWN_EXTENSIONS)
 
 
-def load_latest_markdown_html(config) -> str | None:
+def load_latest_markdown_html(config, data: dict | None = None, browser: str = "") -> str | None:
     """Rendered ``latest.md`` body, or None when the file is absent/unreadable."""
     try:
         text = latest_md_path(config).read_text()
     except (OSError, ValueError):
         return None
-    return render_report_markdown(text)
+    return render_report_markdown(add_report_links(text, data, browser))
+
+
+def _spec_compare_links(data: dict | None, browser: str) -> dict[str, str]:
+    """Map spec key -> SCAS Browser compare URL for report chapters."""
+    links: dict[str, str] = {}
+    if not browser or not data:
+        return links
+    for spec in data.get("specs") or []:
+        if not isinstance(spec, dict):
+            continue
+        key = spec.get("key")
+        db_doc_number = spec.get("db_doc_number")
+        old_doc = spec.get("old_doc")
+        new_doc = spec.get("new_doc")
+        if key and db_doc_number and old_doc and new_doc:
+            links[str(key)] = f"{browser}/{db_doc_number}/{old_doc}/{new_doc}"
+    return links
+
+
+_TABLE_ROW = re.compile(r"^\|\s*(?P<status>[^|]+?)\s*\|\s*(?P<section>[^|]+?)\s*\|(?P<rest>.*)$")
+_SECTION_NR = re.compile(r"^[0-9][0-9A-Za-z._-]*$")
+
+
+def add_report_links(text: str, data: dict | None = None, browser: str = "") -> str:
+    """Add SCAS Browser compare links to chapter 2 (summary + test rows)."""
+    links = _spec_compare_links(data, browser)
+    if not links:
+        return text
+    lines: list[str] = []
+    in_chapter_2 = False
+    current_url: str | None = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            in_chapter_2 = line.startswith("## 2.")
+            current_url = None
+        if in_chapter_2:
+            if line.startswith("### "):
+                current_url = None
+                for key, url in links.items():
+                    if line.startswith(f"### {key}:"):
+                        current_url = url
+                        line = (f'{line} · <a href="{url}" target="_blank" '
+                                f'rel="noreferrer">Compare</a>')
+                        break
+            elif current_url:
+                match = _TABLE_ROW.match(line)
+                if match:
+                    section = match.group("section").strip()
+                    if _SECTION_NR.match(section):
+                        anchor = (f'<a href="{current_url}#{section}" target="_blank" '
+                                  f'rel="noreferrer">{html.escape(section)}</a>')
+                        line = line[:match.start("section")] + anchor + line[match.end("section"):]
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def load_latest(config) -> dict | None:
@@ -118,6 +183,9 @@ def prepare_report(data: dict, browser: str = "") -> dict:
         compare_url, test_url = _refinement_links(item, browser)
         item["compare_url"] = compare_url
         item["test_url"] = test_url
+        verdict = str(item.get("verdict") or "").lower()
+        item["verdict_label"] = VERDICT_LABELS.get(verdict, item.get("verdict"))
+        item["verdict_class"] = VERDICT_CLASSES.get(verdict, "")
         refinements.append(item)
     return {
         "raw": data,
@@ -164,7 +232,7 @@ def page():
         )
     browser = browser_base(config)
     prepared = prepare_report(data, browser)
-    report_html = load_latest_markdown_html(config)
+    report_html = load_latest_markdown_html(config, data, browser)
     return render_template(
         "ais_report.html",
         available=True,

@@ -36,11 +36,13 @@ def fixture_payload():
         },
         "specs": [
             {
-                "key": "33.117",
+                "key": "TS 33.117",
                 "doc_number": "33.117",
                 "db_doc_number": "33117",
                 "old_ver": "17.0.0",
                 "new_ver": "17.1.0",
+                "old_doc": "33117-k10",
+                "new_doc": "33117-k20",
                 "status": "changed",
                 "changed": 2,
                 "added": 1,
@@ -128,19 +130,56 @@ def test_report_page_renders_refinements_and_links(tmp_path):
     # refinement row: id, verdict, truncated note, browser links (trailing
     # slash on the configured browser URL is stripped)
     assert "AIS-33117-001" in body
-    assert "covered_identical" in body
+    assert '<span class="pill warn">covered_identical</span>' in body
+    assert '<span class="pill warn">yes</span>' in body
     assert "truncated" in body
     assert "/33117/33117-k10/33117-k20#4.2.3.2.3" in body
     assert "https://scas.example/33117/33117-k10/33117-k20#4.2.3.2.3" in body
     assert "https://scas.example/33117/33117-k20#4.2.3.2.3" in body
+    assert 'href="https://scas.example/33117/33117-k10/33117-k20#4.2.3.2.3" target="_blank"' in body
+    assert 'href="https://scas.example/33117/33117-k20#4.2.3.2.3" target="_blank"' in body
     assert "Compare" in body
     assert ">Test<" in body
     # full markdown link
     assert "/ais-report/report.md" in body
     assert "Download Markdown" in body
+    # top link to the operation that regenerates the report
+    assert 'href="/actions#operation-ais_report"' in body
+    assert "Generate new AIS report" in body
     # top-nav entry (base.html) with the AIS section active
     assert 'href="/ais-report"' in body
     assert ">AIS report</a>" in body
+
+
+def test_report_page_highlights_keep_as_is_and_unchanged_baseline(tmp_path):
+    config = make_config(tmp_path)
+    payload = fixture_payload()
+    refinement = payload["refinements"][0]
+    refinement["verdict"] = "still_open"
+    refinement["baseline_changed"] = False
+    write_report(config, payload)
+    body = create_app(config).test_client().get("/ais-report").get_data(as_text=True)
+    assert '<span class="pill ok">KEEP_AS_IS</span>' in body
+    assert '<span class="pill ok">no</span>' in body
+    assert "still_open" not in body
+
+
+def test_report_chapter2_compare_links_open_in_new_tab(tmp_path):
+    config = make_config(tmp_path)
+    markdown = (
+        "# AIS report\n\n"
+        "## 2. SCAS test-case changes per document\n\n"
+        "### TS 33.117: 17.0.0 → 17.1.0\n\n"
+        "| Status | Section | Test | Changed fields |\n"
+        "|---|---|---|---|\n"
+        "| changed | 4.2.3.2.3 | TC_SCAS_01 | Purpose |\n"
+    )
+    write_report(config, fixture_payload(), markdown=markdown)
+    body = create_app(config).test_client().get("/ais-report").get_data(as_text=True)
+    heading_url = "https://scas.example/33117/33117-k10/33117-k20"
+    row_url = f"{heading_url}#4.2.3.2.3"
+    assert f'href="{heading_url}" target="_blank"' in body
+    assert f'href="{row_url}" target="_blank"' in body
 
 
 def test_report_page_without_browser_shows_plain_doc_ids(tmp_path):

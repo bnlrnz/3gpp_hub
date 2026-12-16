@@ -19,6 +19,7 @@
   {% else %}
     <p class="muted">
       Generated {{ meta.generated_at or "—" }}
+      · <a href="{{ url_for('actions.page', _anchor='operation-ais_report') }}">Generate new AIS report</a>
       · AIS version {{ meta.ais_version or "—" }}
       · Verzeichnisse {{ meta.verz_old_filename or meta.verz_old or "—" }}
       · {{ meta.warnings | length }} warning{% if meta.warnings | length != 1 %}s{% endif %}
@@ -68,12 +69,12 @@
                 </td>
                 <td>{{ refinement.valid_as_of or "—" }}</td>
                 <td>{{ refinement.old_ver if refinement.old_ver is not none else "—" }} → {{ refinement.new_ver if refinement.new_ver is not none else "—" }}</td>
-                <td>{% if refinement.baseline_changed %}yes{% else %}no{% endif %}</td>
-                <td>{% if refinement.verdict %}<span class="pill">{{ refinement.verdict }}</span>{% else %}—{% endif %}</td>
+                <td>{% if refinement.baseline_changed %}<span class="pill warn">yes</span>{% else %}<span class="pill ok">no</span>{% endif %}</td>
+                <td>{% if refinement.verdict %}<span class="pill {{ refinement.verdict_class }}">{{ refinement.verdict_label }}</span>{% else %}—{% endif %}</td>
                 <td>
                   {% if refinement.compare_url or refinement.test_url %}
-                    {% if refinement.compare_url %}<a href="{{ refinement.compare_url }}">Compare</a>{% endif %}
-                    {% if refinement.test_url %}{% if refinement.compare_url %} · {% endif %}<a href="{{ refinement.test_url }}">Test</a>{% endif %}
+                    {% if refinement.compare_url %}<a href="{{ refinement.compare_url }}" target="_blank" rel="noreferrer">Compare</a>{% endif %}
+                    {% if refinement.test_url %}{% if refinement.compare_url %} · {% endif %}<a href="{{ refinement.test_url }}" target="_blank" rel="noreferrer">Test</a>{% endif %}
                   {% elif refinement.old_doc or refinement.new_doc %}
                     <span class="muted">{{ refinement.old_doc or "—" }} → {{ refinement.new_doc or "—" }}</span>
                   {% else %}

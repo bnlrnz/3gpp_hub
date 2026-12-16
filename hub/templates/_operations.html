@@ -6,7 +6,7 @@
   </thead>
   <tbody>
     {% for op in operations %}
-    <tr>
+    <tr id="operation-{{ op.name }}">
       <td>
         <strong>{{ op.label }}</strong>
         {% if op.wrapped %}<div class="muted">job {{ op.job_name }}</div>{% elif op.job_name %}<div class="muted">{{ op.job_name }}</div>{% endif %}
