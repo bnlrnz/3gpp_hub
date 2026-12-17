@@ -71,6 +71,7 @@
   </p>
   {% endif %}
   <div id="analytics" class="analytics-layout" data-can-generate="{{ 'true' if operator else 'false' }}">
+    {% if operator %}
     <section class="card">
       <div class="toolbar">
         <label class="field">Recipe
@@ -87,6 +88,7 @@
       </div>
       <pre id="analytics-error" class="analytics-error" hidden></pre>
     </section>
+    {% endif %}
 
     <section>
       <h2>Latest views</h2>

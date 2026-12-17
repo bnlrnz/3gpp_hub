@@ -85,6 +85,7 @@
   }
 
   function setStatus(text, kind, detail) {
+    if (!els.status) return;
     els.status.replaceChildren();
     const pillKind = kind === "running" ? "warn" : kind;
     const classes = "pill" + (pillKind ? " " + pillKind : "");
@@ -93,19 +94,23 @@
   }
 
   function showError(message) {
+    if (!els.error) return;
     els.error.textContent = String(message || "Unknown error");
     els.error.hidden = false;
   }
 
   function hideError() {
+    if (!els.error) return;
     els.error.textContent = "";
     els.error.hidden = true;
   }
 
   function setBusy(busy) {
-    els.generate.disabled = busy;
-    els.importButton.disabled = busy;
-    els.generate.textContent = busy ? "Generating…" : "Generate";
+    if (els.generate) {
+      els.generate.disabled = busy;
+      els.generate.textContent = busy ? "Generating…" : "Generate";
+    }
+    if (els.importButton) els.importButton.disabled = busy;
   }
 
   function formatTime(value) {
@@ -390,6 +395,7 @@
   }
 
   function renderControls() {
+    if (!els.controls || !els.note) return;
     els.controls.replaceChildren();
     els.note.replaceChildren();
     const recipe = currentRecipe();
@@ -1099,25 +1105,22 @@
     }
     state.data.tools = Array.isArray(state.data.tools) ? state.data.tools : [];
     state.allRuns = Array.isArray(state.data.runs) ? state.data.runs : [];
-    if (!canGenerate) {
-      els.generate.disabled = true;
-      els.generate.title = "Operator login required";
-      setStatus("View only", "info", "Log in to generate new views.");
+    if (canGenerate && els.recipeSelect && els.generate && els.controls && els.note) {
+      renderRecipeOptions();
+      els.recipeSelect.addEventListener("change", () => {
+        state.recipeId = els.recipeSelect.value;
+        renderControls();
+      });
+      els.generate.addEventListener("click", generate);
     }
-    renderRecipeOptions();
     renderFilters();
     renderGallery();
 
     if (els.downloadVisible) {
       els.downloadVisible.addEventListener("click", downloadVisible);
     }
-    els.recipeSelect.addEventListener("change", () => {
-      state.recipeId = els.recipeSelect.value;
-      renderControls();
-    });
-    els.generate.addEventListener("click", generate);
-    els.importButton.addEventListener("click", importExisting);
-    els.refresh.addEventListener("click", loadRuns);
+    if (els.importButton) els.importButton.addEventListener("click", importExisting);
+    if (els.refresh) els.refresh.addEventListener("click", loadRuns);
     els.previewClose.addEventListener("click", closePreview);
     els.previewPrev.addEventListener("click", () => stepPreview(-1));
     els.previewNext.addEventListener("click", () => stepPreview(1));
