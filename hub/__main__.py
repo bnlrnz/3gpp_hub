@@ -17,18 +17,6 @@ def main() -> int:
     run = sub.add_parser("run", help="run one job now")
     run.add_argument("job")
     sub.add_parser("status", help="print the last run of every job")
-    publish = sub.add_parser(
-        "publish", help="publish one reviewed analytics image to the public gallery"
-    )
-    publish.add_argument("--tool", required=True, help="analytics tool slug")
-    publish.add_argument("--run", required=True, help="run id, or 'imported'")
-    publish.add_argument("--artifact", required=True, help="image path from the run manifest")
-    publish.add_argument("--title", required=True, help="public title")
-    publish.add_argument("--description", default="", help="public description")
-    publish.add_argument("--id", dest="release_id", help="stable release id (default: title slug)")
-    unpublish = sub.add_parser("unpublish", help="remove a public analytics image")
-    unpublish.add_argument("release_id")
-    sub.add_parser("publications", help="list public analytics releases")
     args = parser.parse_args()
 
     config = load(args.config)
@@ -62,42 +50,6 @@ def main() -> int:
         for name in config.jobs:
             status = runner.read_status(name) or {"status": "never run"}
             print(f"{name}: {status.get('status')}")
-        return 0
-
-    if args.command == "publish":
-        from . import publications
-
-        try:
-            entry = publications.publish(
-                config,
-                tool_slug=args.tool,
-                run_id=args.run,
-                artifact_path=args.artifact,
-                title=args.title,
-                description=args.description,
-                release_id=args.release_id,
-            )
-        except ValueError as error:
-            print(f"cannot publish: {error}")
-            return 2
-        print(json.dumps(entry, indent=2))
-        return 0
-
-    if args.command == "unpublish":
-        from . import publications
-
-        if not publications.unpublish(config, args.release_id):
-            print(f"unknown public release: {args.release_id}")
-            return 1
-        print(f"unpublished {args.release_id}")
-        return 0
-
-    if args.command == "publications":
-        from . import publications
-
-        releases = publications.public_releases(config)
-        for release in releases:
-            print(f"{release['id']}\t{release['digest']}\t{release['title']}")
         return 0
 
     return 0

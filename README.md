@@ -27,13 +27,12 @@ hub/auth.py          operator session and CSRF
 hub/aisreport.py     AIS/NESAS report page (state/reports/latest.json)
 hub/analytics.py     cached statistics runs
 hub/analytics_spec.py parameter schemas for the statistics CLIs
-hub/publications.py  reviewed public analytics catalogue and file serving
 hub/web.py           landing page, feature pages and run buttons
 hub/templates/       server-rendered pages
 hub/static/          shared dark theme, analytics controls and app logos
                        (`logos/<app>.svg` plus `-180.png`/`-32.png`/`.ico`
                        favicon variants; set `icon` per [[apps]] entry)
-docs/                roadmap, analytics cache and public-access notes
+docs/                roadmap and analytics cache notes
 deploy/              systemd units, timer, nginx snippet
 state/               runtime state (git-ignored)
 ```
@@ -150,20 +149,10 @@ change feed itself always shows every event. Disabled by default.
 
 ## Actions and operator access
 
-Without public access, read pages stay open behind the reverse proxy. Mutating
-routes — the job **Run** buttons and every entry under `[actions.*]` — require
-an operator session. Set `HUB_OPERATOR_TOKEN` or `auth.operator_token_file`;
-the token is compared in constant time and never written to logs.
-`auth.cookie_secure = true` when served over TLS.
-
-`[access] public = true` exposes a reduced read-only view to anonymous
-visitors. They see only apps marked `public = true`, the AIS report and images
-explicitly published to the public analytics catalogue. Health, Activity,
-Recent changes, inventory, run status, sidecars and tables return 404 or require
-the operator login. Public analytics are copied out of the mutable cache, pinned
-by SHA-256 and never regenerate automatically. Publish and remove them with
-`3gpp-hub publish` / `unpublish`; see `docs/PUBLIC.md` for the workflow and the
-aggregate review rules for charts derived from non-public data.
+Read pages stay open. Mutating routes — the job **Run** buttons and every entry
+under `[actions.*]` — require an operator session. Set `HUB_OPERATOR_TOKEN` or
+`auth.operator_token_file`; the token is compared in constant time and never
+written to logs. `auth.cookie_secure = true` when served over TLS.
 
 Actions are allow-listed in config with `type = "job"` (run an existing job),
 `"command"` (one argv, no shell) or `"http"` (call a REST endpoint). Each run is
@@ -181,9 +170,8 @@ orchestrate multiple local-first Mirko meeting sessions.
 - No shared database across projects; the hub keeps its own feed database, but
   divergence is reported, not reconciled.
 - No git submodules or vendoring. Paths in `config.toml` are the integration.
-- No multi-user accounts; a single operator token guards mutations and the
-  full view. Public access is a separate read-only projection, not a third
-  account type.
+- No multi-user accounts; a single operator token guards mutations and read
+  pages stay behind the reverse proxy.
 
 ## Nix
 

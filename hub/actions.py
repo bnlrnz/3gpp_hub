@@ -460,7 +460,6 @@ def start(config: Config, name: str, trigger: str = "operator") -> dict:
 
 
 @bp.get("/actions")
-@auth.private_read
 def page():
     config = current_app.config["HUB"]
     return render_template(
@@ -491,7 +490,6 @@ def run(name: str):
 
 
 @bp.get("/actions/<name>/status")
-@auth.private_read
 def status(name: str):
     config = current_app.config["HUB"]
     if name not in config.actions:

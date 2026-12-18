@@ -14,8 +14,6 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
 
-from . import auth
-
 bp = Blueprint("feed", __name__)
 
 SCHEMA = """
@@ -557,14 +555,12 @@ def page_context(config, filters: dict | None = None) -> dict:
 
 
 @bp.get("/changes")
-@auth.private_read
 def page():
     config = current_app.config["HUB"]
     return render_template("feed.html", **page_context(config))
 
 
 @bp.post("/changes/refresh")
-@auth.operator_in_public_mode
 def refresh():
     config = current_app.config["HUB"]
     record_spec_changes(config)
@@ -575,7 +571,6 @@ def refresh():
 
 
 @bp.get("/changes/data")
-@auth.private_read
 def data():
     config = current_app.config["HUB"]
     filters = _filters()

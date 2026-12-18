@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from . import actions, aisreport, analytics, auth, feed, health, publications
+from . import actions, aisreport, analytics, auth, feed, health
 from .config import Config
 from .jobs import JobBusy, JobRunner
 
@@ -23,29 +23,15 @@ def create_app(config: Config) -> Flask:
     app.register_blueprint(actions.bp)
     app.register_blueprint(analytics.bp)
     app.register_blueprint(aisreport.bp)
-    app.register_blueprint(publications.bp)
     runner = JobRunner(config)
 
     @app.context_processor
     def _operator_context():
         return {
             "operator": auth.is_operator(),
-            "public_view": auth.is_public_visitor(config),
             "operators_enabled": auth.operators_enabled(config),
             "csrf_token": auth.csrf_token,
         }
-
-    @app.after_request
-    def _dynamic_cache_headers(response):
-        # The same URL can render the full operator view or the public view.
-        # Keep shared caches from mixing them; only pinned public artifacts
-        # and static files may be cached.
-        if request.endpoint in ("static", "publications.artifact"):
-            return response
-        if response.mimetype in ("text/html", "application/json"):
-            response.headers["Cache-Control"] = "private, no-store"
-            response.headers.add("Vary", "Cookie")
-        return response
 
     def _run_async(name: str) -> None:
         previous = runner.read_status(name)
@@ -58,13 +44,6 @@ def create_app(config: Config) -> Flask:
 
     @app.get("/")
     def index():
-        if auth.is_public_visitor(config):
-            return render_template(
-                "public_index.html",
-                apps=[app for app in config.apps if app.public],
-                views=publications.public_releases(config)[:4],
-                ais_summary=aisreport.latest_summary(config),
-            )
         inventory = health.collect_inventory(config)
         health_summary = health.collect_health(config, probe_services=False)
         changes = feed.recent_events(config, limit=6)

@@ -1081,7 +1081,7 @@
     try {
       const response = await fetch("/analytics/import", {
         method: "POST",
-        headers: { Accept: "application/json", "X-CSRF-Token": csrf },
+        headers: { Accept: "application/json" },
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);

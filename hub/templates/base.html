@@ -14,10 +14,8 @@
     <a class="brand" href="{{ url_for('index') }}"><img class="brand-icon" src="{{ url_for('static', filename='logos/hub.svg') }}" alt="" width="24" height="24">3GPP Hub</a>
     <nav class="nav">
       <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active"{% endif %}>Overview</a>
-      {% if not public_view %}
       <a href="{{ url_for('health.page') }}" {% if request.endpoint and request.endpoint.startswith('health.') %}class="active"{% endif %}>Health</a>
       <a href="{{ url_for('actions.page') }}" {% if request.endpoint and (request.endpoint.startswith('actions.') or request.endpoint.startswith('feed.')) %}class="active"{% endif %}>Activity</a>
-      {% endif %}
       <a href="{{ url_for('analytics.page') }}" {% if request.endpoint and request.endpoint.startswith('analytics.') %}class="active"{% endif %}>Analytics</a>
       <a href="{{ url_for('aisreport.page') }}" {% if request.endpoint and request.endpoint.startswith('aisreport.') %}class="active"{% endif %}>AIS report</a>
     </nav>
@@ -28,9 +26,9 @@
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
           <button type="submit" class="link-button">Log out</button>
         </form>
-      {% elif operators_enabled and not public_view %}
+      {% elif operators_enabled %}
         <a href="{{ url_for('auth.login', next=request.path) }}">Operator login</a>
-      {% elif not public_view %}
+      {% else %}
         <span class="muted">operator access off</span>
       {% endif %}
     </div>

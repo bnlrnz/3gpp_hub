@@ -20,7 +20,6 @@ let
       status_url = app.statusUrl;
       category = app.category;
       icon = app.icon;
-      public = app.public;
     }
   ) cfg.apps;
 
@@ -156,9 +155,6 @@ let
     }
     // lib.optionalAttrs (cfg.analytics.cacheDir != null) {
       cache_dir = cfg.analytics.cacheDir;
-    };
-    access = {
-      public = cfg.access.public;
     };
     auth = lib.filterAttrs (_: value: value != null) {
       operator_token_file = cfg.auth.operatorTokenFile;
@@ -299,11 +295,6 @@ in
               type = lib.types.str;
               default = "";
               description = "Optional icon under hub/static/, e.g. logos/spec-butler.svg.";
-            };
-            public = lib.mkOption {
-              type = lib.types.bool;
-              default = false;
-              description = "List this app on the public landing page when public access is enabled.";
             };
           };
         }
@@ -592,14 +583,6 @@ in
         type = lib.types.ints.positive;
         default = 900;
         description = "Seconds before the AIS report job is stopped.";
-      };
-    };
-
-    access = {
-      public = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "Serve the reduced read-only public view to anonymous visitors.";
       };
     };
 

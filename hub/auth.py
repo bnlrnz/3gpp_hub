@@ -89,18 +89,6 @@ def is_operator() -> bool:
     return session.get("operator") is True
 
 
-def public_access(config=None) -> bool:
-    """Whether the hub is serving its reduced, read-only public view."""
-    if config is None:
-        config = _config()
-    return bool(getattr(getattr(config, "access", None), "public", False))
-
-
-def is_public_visitor(config=None) -> bool:
-    """Anonymous visitor while public access is enabled."""
-    return public_access(config) and not is_operator()
-
-
 def csrf_token() -> str:
     token = session.get("csrf")
     if not token:
@@ -125,42 +113,6 @@ def operator_required(view):
     def wrapped(*args, **kwargs):
         if not is_operator():
             return redirect(url_for("auth.login", next=request.path))
-        return view(*args, **kwargs)
-
-    return wrapped
-
-
-def private_read(view):
-    """Hide an operator read page from public visitors.
-
-    Without public access this is a no-op, preserving the reverse-proxy
-    protected deployment. With public access enabled, anonymous requests get
-    the same 404 as an unknown URL rather than a stripped-down page.
-    """
-
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if is_public_visitor():
-            abort(404)
-        return view(*args, **kwargs)
-
-    return wrapped
-
-
-def operator_in_public_mode(view):
-    """Require an operator session and CSRF only once public access is on.
-
-    Kept for legacy routes that were historically reachable without a login
-    while the hub lived wholly behind a reverse proxy. Public mode closes
-    those routes without changing the old deployment's behaviour.
-    """
-
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if public_access():
-            if not is_operator():
-                return redirect(url_for("auth.login", next=request.path))
-            require_csrf()
         return view(*args, **kwargs)
 
     return wrapped

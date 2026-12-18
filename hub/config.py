@@ -54,7 +54,6 @@ class App:
     status_url: str = ""
     category: str = ""
     icon: str = ""  # path under hub/static/, e.g. "logos/spec-butler.svg"
-    public: bool = False  # listed on the public landing page
 
     def __post_init__(self) -> None:
         if not self.icon:
@@ -138,13 +137,6 @@ class Auth:
 
 
 @dataclass
-class Access:
-    # When enabled, anonymous visitors see only the public landing page, AIS
-    # report and explicitly published analytics. Operators keep the full hub.
-    public: bool = False
-
-
-@dataclass
 class Action:
     name: str
     label: str = ""
@@ -178,7 +170,6 @@ class Config:
     watchlist: Watchlist = field(default_factory=Watchlist)
     analytics: Analytics = field(default_factory=Analytics)
     auth: Auth = field(default_factory=Auth)
-    access: Access = field(default_factory=Access)
     actions: dict[str, Action] = field(default_factory=dict)
 
 
@@ -331,6 +322,5 @@ def load(path: str | Path) -> Config:
         watchlist=_load_watchlist(data.get("watchlist", {})),
         analytics=_load_analytics(base, data.get("analytics", {}), state_dir),
         auth=_load_auth(base, data.get("auth", {})),
-        access=Access(public=bool(data.get("access", {}).get("public", False))),
         actions=_load_actions(base, data.get("actions", {}), jobs),
     )
