@@ -104,8 +104,12 @@ The `scas` job keeps its own canonical database in `state/scas/`:
    `state/scas/` (existing files are skipped by the downloader).
 2. Run `zip2database.py -f state/scas/` with `state/scas/` as cwd, so the
    processor writes `state/scas/scas.db`.
-3. Validate the required tables and `PRAGMA integrity_check`.
-4. Restore `scas.db.bak` if anything fails.
+3. If `etsi_ingest` is configured, run `etsi_ingest.py --db
+   state/scas/scas.db --cache-dir state/scas/etsi` with `etsi_python` (a
+   pymupdf-capable interpreter) to append the ETSI NFV-SEC 028-031 PDFs;
+   downloaded PDFs are cached under `state/scas/etsi/`.
+4. Validate the required tables and `PRAGMA integrity_check`.
+5. Restore `scas.db.bak` if anything fails.
 
 The SCAS Browser still reads `scas.db` next to itself. To serve the canonical
 copy, one interface-only change is needed there: read the database and

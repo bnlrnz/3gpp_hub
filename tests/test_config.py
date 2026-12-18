@@ -113,6 +113,38 @@ downloader = "/tmp/downloader.py"
         raise AssertionError("expected ValueError")
 
 
+def test_rejects_scas_etsi_ingest_without_python(tmp_path):
+    path = write_config(tmp_path, """
+[jobs.scas]
+type = "scas"
+downloader = "/tmp/downloader.py"
+processor = "/tmp/processor.py"
+scas_list = "/tmp/scas_list.txt"
+etsi_ingest = "/tmp/etsi_ingest.py"
+""")
+    try:
+        load(path)
+    except ValueError as error:
+        assert "etsi_python" in str(error)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_loads_scas_etsi_ingest_settings(tmp_path):
+    path = write_config(tmp_path, """
+[jobs.scas]
+type = "scas"
+downloader = "/tmp/downloader.py"
+processor = "/tmp/processor.py"
+scas_list = "/tmp/scas_list.txt"
+etsi_ingest = "/tmp/etsi_ingest.py"
+etsi_python = "/tmp/python3"
+""")
+    job = load(path).jobs["scas"]
+    assert job.etsi_ingest == "/tmp/etsi_ingest.py"
+    assert job.etsi_python == "/tmp/python3"
+
+
 def test_loads_inventory_watchlist_and_app_details(tmp_path):
     path = write_config(tmp_path, """
 [state]

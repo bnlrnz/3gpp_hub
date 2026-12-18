@@ -150,6 +150,47 @@ scas_list = "{scas_list}"
     assert (tmp_path / "state" / "scas" / "update.log").read_text() == "ok"
 
 
+def test_scas_job_runs_etsi_ingest(tmp_path):
+    import sqlite3
+
+    downloader, processor, scas_list = _fake_scas(tmp_path, VALID_PROCESSOR)
+    marker = tmp_path / "etsi_args.txt"
+    etsi = tmp_path / "etsi_ingest.py"
+    etsi.write_text(f"""
+import pathlib, sqlite3, sys
+args = sys.argv[1:]
+pathlib.Path({str(marker)!r}).write_text(repr(args))
+db = args[args.index("--db") + 1]
+con = sqlite3.connect(db)
+con.execute("CREATE TABLE IF NOT EXISTS doc(doc_id PRIMARY KEY)")
+con.execute("INSERT OR IGNORE INTO doc VALUES('NFV-SEC-028-5.1.1')")
+con.commit()
+""")
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.scas]
+type = "scas"
+downloader = "{downloader}"
+processor = "{processor}"
+scas_list = "{scas_list}"
+etsi_ingest = "{etsi}"
+etsi_python = "{sys.executable}"
+""")
+    status = JobRunner(config).run("scas")
+    assert status["status"] == "ok", status
+    args = eval(marker.read_text())
+    assert args[0] == "--db"
+    assert args[1] == str(tmp_path / "state" / "scas" / "scas.db")
+    assert args[2] == "--cache-dir"
+    assert args[3] == str(tmp_path / "state" / "scas" / "etsi")
+    con = sqlite3.connect(tmp_path / "state" / "scas" / "scas.db")
+    docs = {row[0] for row in con.execute("SELECT doc_id FROM doc")}
+    con.close()
+    assert {"33511-h00", "NFV-SEC-028-5.1.1"} <= docs
+
+
 def test_scas_failure_restores_previous_database(tmp_path):
     downloader, processor, scas_list = _fake_scas(
         tmp_path, "import sys\nsys.exit(1)\n"

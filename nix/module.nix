@@ -124,6 +124,8 @@ let
           downloader
           scas_list
           processor
+          etsi_ingest
+          etsi_python
           viewer_database
           ;
       }
@@ -360,6 +362,16 @@ in
               type = lib.types.nullOr lib.types.str;
               default = null;
               description = "Path to zip2database.py for a scas job.";
+            };
+            etsi_ingest = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Path to etsi_ingest.py for a scas job (optional).";
+            };
+            etsi_python = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Interpreter with pymupdf for etsi_ingest.py.";
             };
             viewer_database = lib.mkOption {
               type = lib.types.nullOr lib.types.str;

@@ -74,6 +74,8 @@ class Job:
     downloader: str | None = None
     scas_list: str | None = None
     processor: str | None = None
+    etsi_ingest: str | None = None
+    etsi_python: str | None = None
     viewer_database: str | None = None
 
 
@@ -302,6 +304,8 @@ def load(path: str | Path) -> Config:
             raise ValueError(f"job {name!r}: command job needs a non-empty command")
         if job.type == "scas" and not (job.downloader and job.scas_list and job.processor):
             raise ValueError(f"job {name!r}: scas job needs downloader, scas_list and processor")
+        if job.type == "scas" and job.etsi_ingest and not job.etsi_python:
+            raise ValueError(f"job {name!r}: scas job etsi_ingest needs etsi_python")
         jobs[name] = job
 
     notify_raw = data.get("notify", {})

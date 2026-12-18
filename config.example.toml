@@ -47,6 +47,8 @@ icon = "logos/sa3-doc-manager.svg"
 # jobs run from `python -m hub daily`; everything else is manual.
 
 # The SCAS job needs spec_downloader.py and zip2database.py on the host.
+# Optional etsi_ingest.py adds the ETSI NFV-SEC 028-031 PDFs; it needs a
+# python interpreter with pymupdf (processor pythonEnv / nix dev-shell python).
 # Keep it disabled until those tools are deployed there.
 # [jobs.scas_update]
 # description = "Download changed SCAS documents and rebuild the SCAS database"
@@ -55,6 +57,8 @@ icon = "logos/sa3-doc-manager.svg"
 # downloader = "/opt/3gpp_spec_downloader/spec_downloader.py"
 # scas_list = "/opt/3gpp_spec_downloader/scas_list.txt"
 # processor = "/opt/scas_doc_processor/zip2database.py"
+# etsi_ingest = "/opt/scas_doc_processor/etsi_ingest.py"
+# etsi_python = "/opt/scas_doc_processor/pythonEnv/bin/python3"
 # viewer_database = "/var/lib/scas_browser/scas.db"
 # timeout = 3600
 

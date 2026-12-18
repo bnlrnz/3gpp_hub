@@ -163,6 +163,22 @@ class JobRunner:
                 timeout=job.timeout,
                 env={"SCAS_PROCESSOR_LOG": str(workdir / "update.log")},
             )
+            if job.etsi_ingest:
+                etsi_ingest = Path(job.etsi_ingest).expanduser().resolve()
+                etsi_python = job.etsi_python or sys.executable
+                self._exec(
+                    [
+                        etsi_python,
+                        str(etsi_ingest),
+                        "--db",
+                        str(database),
+                        "--cache-dir",
+                        str(workdir / "etsi"),
+                    ],
+                    cwd=workdir,
+                    timeout=job.timeout,
+                    env={"SCAS_PROCESSOR_LOG": str(workdir / "update.log")},
+                )
             self._validate_scas(database)
 
             # text_extr writes here through SCAS_PROCESSOR_LOG. Only fall back
