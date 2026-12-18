@@ -40,8 +40,6 @@ Implications:
   consistent Tools grid on Overview.
 - Live operations/health polling, Overview status strip and optional
   `[[meetings]]` windows with an active-meeting banner.
-- Global read-only cross-tool search (`/search`), fanning out to configured
-  tools with per-provider errors.
 - Filtered change feed with date ranges, pagination, CSV/JSON export and a
   CSRF/operator-guarded refresh; deterministic 24-hour local timestamps and
   accessibility basics (skip link, `aria-current`, `scope="col"`).

@@ -152,6 +152,7 @@ th { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color:
 .pill.ok, .pill.info { background: var(--accent-soft); color: var(--accent); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.error { background: var(--bad-soft); color: var(--bad); }
+.pill.compact { font-size: .62rem; padding: .02rem .38rem; font-weight: 600; }
 
 form { margin: 0; }
 label { color: var(--muted); font-size: .88rem; }
@@ -257,7 +258,7 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .8rem; }
   main { padding: 1.25rem .8rem 3rem; }
 }
 
-/* Navigation tools menu, search and shared destinations */
+/* Navigation tools menu and shared destinations */
 .skip-link {
   position: absolute;
   left: .75rem;
@@ -317,9 +318,7 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .8rem; }
 .nav-menu-panel a.active { color: var(--accent); }
 .external-cue { font-size: .8em; opacity: .75; }
 
-.topbar-search { display: flex; gap: .3rem; margin-left: auto; align-items: center; }
-.topbar-search input { width: min(16rem, 30vw); }
-.operator-nav { margin-left: .25rem; }
+.operator-nav { margin-left: auto; }
 
 .status-strip {
   display: flex;
@@ -385,11 +384,6 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .8rem; }
 .grow { flex: 1 1 18rem; }
 .inline-run { margin-bottom: 1rem; }
 
-.search-group { margin-top: 1.25rem; }
-.search-result { padding: .55rem 0; border-bottom: 1px solid var(--line); }
-.search-result:last-child { border-bottom: 0; }
-.search-result .meta { color: var(--muted); font-size: .78rem; }
-
 .health-warning-title { margin: 0 0 .4rem; font-size: 1rem; }
 
 .report-layout.has-toc {
@@ -417,8 +411,6 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .8rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 @media (max-width: 760px) {
-  .topbar-search { margin-left: 0; width: 100%; order: 3; }
-  .topbar-search input { width: 100%; flex: 1; }
   .operator-nav { margin-left: auto; }
   .nav-menu-panel { position: static; margin-top: .4rem; box-shadow: none; min-width: 12rem; }
   .report-layout.has-toc { grid-template-columns: 1fr; }

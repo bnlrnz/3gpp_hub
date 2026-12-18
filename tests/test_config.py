@@ -341,7 +341,7 @@ def test_rejects_invalid_actions(tmp_path):
             raise AssertionError(f"expected ValueError for {body!r}")
 
 
-def test_loads_meetings_and_search_url(tmp_path):
+def test_loads_meetings(tmp_path):
     path = write_config(tmp_path, """
 [state]
 dir = "state"
@@ -349,7 +349,6 @@ dir = "state"
 [[apps]]
 name = "Spec Butler"
 url = "https://butler.example"
-search_url = "https://butler.example/custom"
 
 [[meetings]]
 name = "SA3#131 Calgary"
@@ -360,7 +359,6 @@ url = "https://sa3.example/webui"
 description = "Meeting week"
 """)
     config = load(path)
-    assert config.apps[0].search_url == "https://butler.example/custom"
     meeting = config.meetings[0]
     assert meeting.name == "SA3#131 Calgary"
     assert meeting.location == "Calgary"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from . import actions, aisreport, analytics, auth, feed, health, search, timefmt
+from . import actions, aisreport, analytics, auth, feed, health, timefmt
 from .config import Config, active_meetings
 from .jobs import JobBusy, JobRunner
 
@@ -52,7 +52,6 @@ def create_app(config: Config) -> Flask:
     app.register_blueprint(actions.bp)
     app.register_blueprint(analytics.bp)
     app.register_blueprint(aisreport.bp)
-    app.register_blueprint(search.bp)
     runner = JobRunner(config)
 
     @app.context_processor

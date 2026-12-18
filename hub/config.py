@@ -55,7 +55,6 @@ class App:
     status_url: str = ""
     category: str = ""
     icon: str = ""  # path under hub/static/, e.g. "logos/spec-butler.svg"
-    search_url: str = ""  # optional explicit search endpoint for this app
 
     def __post_init__(self) -> None:
         if not self.icon:

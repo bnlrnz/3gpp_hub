@@ -55,7 +55,7 @@
       <span class="app-head">
         <span class="tool-icon" aria-hidden="true">▤</span>
         <strong>Analytics</strong>
-        <span class="pill">Hub tool</span>
+        <span class="pill compact">Hub tool</span>
       </span>
       <span>{% if analytics_enabled %}{% if views %}{{ views | length }} cached view{% if views | length != 1 %}s{% endif %} · latest: {{ views[0].artifact.title }}{% else %}No cached views yet{% endif %}{% else %}Disabled in config{% endif %}</span>
     </a>
@@ -63,7 +63,7 @@
       <span class="app-head">
         <span class="tool-icon" aria-hidden="true">✓</span>
         <strong>AIS report</strong>
-        <span class="pill">Hub tool</span>
+        <span class="pill compact">Hub tool</span>
       </span>
       <span>{% if ais_summary %}Generated {{ ais_summary.generated_at | format_time }} · {{ ais_summary.refinements_count }} refinement{% if ais_summary.refinements_count != 1 %}s{% endif %}{% if ais_summary.verdict_counts %} · {% for verdict, count in ais_summary.verdict_counts.items() %}{{ verdict }}: {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}{% else %}No AIS report yet{% endif %}</span>
     </a>
@@ -73,11 +73,11 @@
         {% if app.icon %}<img class="app-icon" src="{{ url_for('static', filename=app.icon) }}" alt="" width="28" height="28">{% endif %}
         <strong>{{ app.name }}</strong>
         {% if app.ok is none %}
-        <span class="pill">no URL</span>
+        <span class="pill compact">no URL</span>
         {% elif app.ok %}
-        <span class="pill ok">ok{% if app.latency_ms is not none %} {{ app.latency_ms }} ms{% endif %}</span>
+        <span class="pill ok compact">OK</span>
         {% else %}
-        <span class="pill error">failed{% if app.status_code %} {{ app.status_code }}{% endif %}</span>
+        <span class="pill error compact">Error</span>
         {% endif %}
         <span class="external-cue" aria-hidden="true">↗</span>
       </span>

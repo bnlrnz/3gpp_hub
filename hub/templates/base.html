@@ -39,11 +39,6 @@
         </div>
       </details>
     </nav>
-    <form class="topbar-search" method="get" action="{{ url_for('search.page') }}" role="search">
-      <label class="sr-only" for="topbar-search-input">Search all tools</label>
-      <input id="topbar-search-input" type="search" name="q" value="{{ request.args.get('q', '') if request.endpoint == 'search.page' else '' }}" placeholder="Search tools…" autocomplete="off">
-      <button type="submit" aria-label="Search all tools">Search</button>
-    </form>
     <div class="operator-nav">
       {% if operator %}
         <span class="pill ok">operator</span>

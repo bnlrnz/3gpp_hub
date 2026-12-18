@@ -62,8 +62,8 @@ python -m hub -c config.toml daily      # all schedule="daily" jobs + digest
 python -m hub -c config.toml status
 ```
 
-The top bar has **Overview · Health · Activity · Tools ▾** plus a global
-search box. **Tools** is a no-JS `<details>` menu that lists native hub tools
+The top bar has **Overview · Health · Activity · Tools ▾**.
+**Tools** is a no-JS `<details>` menu that lists native hub tools
 (Analytics, AIS report) first and then the linked apps from `[[apps]]` (external,
 opening in a new tab with an external-link cue). Native tools stay in the hub's
 session/theme and get `aria-current="page"` when active.
@@ -89,12 +89,6 @@ now is inside a window; no full meeting orchestration is built in.
 
 Feature pages:
 
-- `/search` — read-only cross-tool search fanning out in parallel (short
-  timeouts) to Spec Butler (`/api/search`), SCAS Browser (`/search?format=json`)
-  and SA3 Document Manager (`/meetings`, matching meeting names). Results are
-  grouped per tool with per-provider errors and links to documents/tests or the
-  SA3 web UI. Providers are discovered from `[[apps]]` by known name/category;
-  an app can override its endpoint with `search_url`.
 - `/health` — service HTTP checks, `/api/status` manifest summaries, job
   freshness, and inventory counts for the spec archive, catalog and SCAS
   database/zips. The page auto-refreshes every 30s from `/health/data` (services,
@@ -326,7 +320,7 @@ country DB. Generation (`stats.py plot|animate|all|countries`) never
 fetches portal data.
 
 The module generates `config.toml` from Nix options (including optional
-`apps.*.searchUrl` and `meetings.*` windows), creates the system user and state
+`meetings.*` windows), creates the system user and state
 directory, and installs the service plus the daily timer. Secrets stay
 out of the store: use `environmentFile` for `HUB_SMTP_PASSWORD` and
 `HUB_OPERATOR_TOKEN` (or point `auth.operatorTokenFile` at a secret path).

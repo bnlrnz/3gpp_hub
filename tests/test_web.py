@@ -205,7 +205,9 @@ def test_overview_tools_model_menu_and_cards(tmp_path, monkeypatch):
     assert 'class="app native-tool" href="/ais-report"' in body
     assert '<strong>Spec Butler</strong>' in body
     assert 'class="app linked-tool" href="https://butler.example" target="_blank"' in body
-    assert "Hub tool" in body
+    assert '<span class="pill compact">Hub tool</span>' in body
+    assert '<span class="pill ok compact">OK</span>' in body
+    assert "4.0 ms" not in body
 
     analytics_body = client.get("/analytics").get_data(as_text=True)
     assert 'class="active" aria-current="page">Analytics</a>' in analytics_body

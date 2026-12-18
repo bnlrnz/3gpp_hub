@@ -20,7 +20,6 @@ let
       status_url = app.statusUrl;
       category = app.category;
       icon = app.icon;
-      search_url = app.searchUrl;
     }
   ) cfg.apps;
 
@@ -311,11 +310,6 @@ in
               type = lib.types.str;
               default = "";
               description = "Optional icon under hub/static/, e.g. logos/spec-butler.svg.";
-            };
-            searchUrl = lib.mkOption {
-              type = lib.types.nullOr lib.types.str;
-              default = null;
-              description = "Optional explicit endpoint used by the global /search page.";
             };
           };
         }
