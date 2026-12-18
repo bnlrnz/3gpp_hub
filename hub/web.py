@@ -3,18 +3,47 @@
 from __future__ import annotations
 
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from . import actions, aisreport, analytics, auth, feed, health
-from .config import Config
+from . import actions, aisreport, analytics, auth, feed, health, search, timefmt
+from .config import Config, active_meetings
 from .jobs import JobBusy, JobRunner
+
+
+def _daily_summary(jobs: list[dict]) -> dict | None:
+    daily = [job for job in jobs if job.get("schedule") == "daily"]
+    if not daily:
+        return None
+    with_finished = [job for job in daily if job.get("finished")]
+    if not with_finished:
+        job = daily[0]
+        return {
+            "name": job["name"],
+            "status": job.get("status") or "never run",
+            "finished": None,
+            "stale": any(item.get("stale") for item in daily),
+        }
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+    latest = max(
+        with_finished,
+        key=lambda job: timefmt.parse_timestamp(job.get("finished")) or floor,
+    )
+    return {
+        "name": latest["name"],
+        "status": latest.get("status") or "never run",
+        "finished": latest.get("finished"),
+        "stale": bool(latest.get("stale")),
+    }
 
 
 def create_app(config: Config) -> Flask:
     app = Flask(__name__)
     app.config["HUB"] = config
+    app.add_template_filter(timefmt.format_timestamp, "format_time")
+    app.add_template_filter(timefmt.format_age, "format_age")
     actions.reconcile(config)
     auth.configure_app(app, config)
     app.register_blueprint(auth.bp)
@@ -23,6 +52,7 @@ def create_app(config: Config) -> Flask:
     app.register_blueprint(actions.bp)
     app.register_blueprint(analytics.bp)
     app.register_blueprint(aisreport.bp)
+    app.register_blueprint(search.bp)
     runner = JobRunner(config)
 
     @app.context_processor
@@ -31,6 +61,7 @@ def create_app(config: Config) -> Flask:
             "operator": auth.is_operator(),
             "operators_enabled": auth.operators_enabled(config),
             "csrf_token": auth.csrf_token,
+            "linked_apps": config.apps,
         }
 
     def _run_async(name: str) -> None:
@@ -45,7 +76,14 @@ def create_app(config: Config) -> Flask:
     @app.get("/")
     def index():
         inventory = health.collect_inventory(config)
-        health_summary = health.collect_health(config, probe_services=False)
+        health_summary = health.collect_health(config, probe_services=True)
+        services = health_summary["services"]
+        service_counts = {
+            "ok": sum(1 for service in services if service.get("ok") is True),
+            "failed": sum(1 for service in services if service.get("ok") is False),
+            "no_url": sum(1 for service in services if service.get("ok") is None),
+        }
+        warnings = health_summary["warnings"] + inventory["warnings"]
         changes = feed.recent_events(config, limit=6)
         watched_keys = {
             event["key"] for event in changes
@@ -61,6 +99,11 @@ def create_app(config: Config) -> Flask:
         return render_template(
             "index.html",
             apps=config.apps,
+            services=services,
+            service_counts=service_counts,
+            warnings=warnings,
+            daily_summary=_daily_summary(health_summary["jobs"]),
+            meetings=active_meetings(config),
             operations=actions.collect_operations(config),
             state_dir=config.state_dir,
             inventory=inventory,

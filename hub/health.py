@@ -231,6 +231,7 @@ def _collect_services(config, warnings: list[dict], probe: bool = True) -> list[
         base = {
             "name": app.name,
             "url": app.url,
+            "description": getattr(app, "description", ""),
             "health_url": app.health_url,
             "category": app.category,
             "icon": icon,

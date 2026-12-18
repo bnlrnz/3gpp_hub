@@ -1,7 +1,7 @@
 {% if events %}
-<div class="card">
+<div class="card" data-event-list>
   {% for event in events %}
-  <div class="event">
+  <div class="event" data-event-id="{{ event.id }}">
     <div>
       <span class="pill {{ event.severity }}">{{ event.severity }}</span>
       <span class="pill">{{ event.kind }}</span>
@@ -13,7 +13,7 @@
       <a href="{{ event.url }}" target="_blank" rel="noreferrer">{{ event.title }}</a>
       {% else %}{{ event.title }}{% endif %}
     </div>
-    <div class="meta">{{ event.created_at }}{% if event.source %} · {{ event.source }}{% endif %}</div>
+    <div class="meta">{{ event.created_at | format_time }}{% if event.source %} · {{ event.source }}{% endif %}</div>
     {% if event.detail %}<div class="muted">{{ event.detail }}</div>{% endif %}
   </div>
   {% endfor %}

@@ -1,27 +1,93 @@
 {% extends "base.html" %}
 {% block title %}3GPP Hub{% endblock %}
 {% block content %}
+  {% if meetings %}
+  <section class="meeting-banner" aria-label="Active meeting">
+    {% for meeting in meetings %}
+    <div class="meeting-item">
+      <span class="pill warn">Meeting</span>
+      <strong>{{ meeting.name }}</strong>
+      {% if meeting.location %}<span>{{ meeting.location }}</span>{% endif %}
+      <span class="muted">until {{ meeting.end | format_time }}</span>
+      {% if meeting.description %}<div>{{ meeting.description }}</div>{% endif %}
+      {% if meeting.url %}<div><a href="{{ meeting.url }}" target="_blank" rel="noreferrer">Open meeting</a></div>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
   <h1 class="page-title"><img class="brand-icon" src="{{ url_for('static', filename='logos/hub.svg') }}" alt="" width="32" height="32">3GPP Hub</h1>
   <p class="sub">Landing page, health, changes and analytics for the 3GPP tools.</p>
 
-  <h2>Applications</h2>
-  {% if apps %}
+  <section class="status-strip" aria-label="Status summary">
+    <div class="status-item">
+      <span class="label">Apps</span>
+      <span><span class="status-dot ok"></span>{{ service_counts.ok }} ok</span>
+      {% if service_counts.failed %}<span><span class="status-dot failed"></span>{{ service_counts.failed }} failed</span>{% endif %}
+      {% if service_counts.no_url %}<span class="muted">{{ service_counts.no_url }} no URL</span>{% endif %}
+    </div>
+    <div class="status-item">
+      <span class="label">Warnings</span>
+      {% if warnings %}
+      <a class="warn" href="{{ url_for('health.page') }}">{{ warnings | length }} active</a>
+      {% else %}
+      <span class="ok">none</span>
+      {% endif %}
+    </div>
+    <div class="status-item">
+      <span class="label">Daily job</span>
+      {% if daily_summary %}
+        <span>
+          {{ daily_summary.name }}
+          <span class="badge {{ daily_summary.status }}">{{ daily_summary.status }}</span>
+          {% if daily_summary.stale %}<span class="pill warn">stale</span>{% endif %}
+        </span>
+        <span class="muted">{% if daily_summary.finished %}{{ daily_summary.finished | format_time }}{% else %}never run{% endif %}</span>
+      {% else %}
+        <span class="muted">none configured</span>
+      {% endif %}
+    </div>
+  </section>
+
+  <h2>Tools</h2>
   <div class="apps">
-    {% for app in apps %}
-    <a class="app" href="{{ app.url }}" target="_blank" rel="noreferrer">
+    <a class="app native-tool" href="{{ url_for('analytics.page') }}">
+      <span class="app-head">
+        <span class="tool-icon" aria-hidden="true">▤</span>
+        <strong>Analytics</strong>
+        <span class="pill">Hub tool</span>
+      </span>
+      <span>{% if analytics_enabled %}{% if views %}{{ views | length }} cached view{% if views | length != 1 %}s{% endif %} · latest: {{ views[0].artifact.title }}{% else %}No cached views yet{% endif %}{% else %}Disabled in config{% endif %}</span>
+    </a>
+    <a class="app native-tool" href="{{ url_for('aisreport.page') }}">
+      <span class="app-head">
+        <span class="tool-icon" aria-hidden="true">✓</span>
+        <strong>AIS report</strong>
+        <span class="pill">Hub tool</span>
+      </span>
+      <span>{% if ais_summary %}Generated {{ ais_summary.generated_at | format_time }} · {{ ais_summary.refinements_count }} refinement{% if ais_summary.refinements_count != 1 %}s{% endif %}{% if ais_summary.verdict_counts %} · {% for verdict, count in ais_summary.verdict_counts.items() %}{{ verdict }}: {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}{% else %}No AIS report yet{% endif %}</span>
+    </a>
+    {% for app in services %}
+    <a class="app linked-tool" href="{{ app.url }}" target="_blank" rel="noreferrer">
       <span class="app-head">
         {% if app.icon %}<img class="app-icon" src="{{ url_for('static', filename=app.icon) }}" alt="" width="28" height="28">{% endif %}
         <strong>{{ app.name }}</strong>
+        {% if app.ok is none %}
+        <span class="pill">no URL</span>
+        {% elif app.ok %}
+        <span class="pill ok">ok{% if app.latency_ms is not none %} {{ app.latency_ms }} ms{% endif %}</span>
+        {% else %}
+        <span class="pill error">failed{% if app.status_code %} {{ app.status_code }}{% endif %}</span>
+        {% endif %}
+        <span class="external-cue" aria-hidden="true">↗</span>
       </span>
-      <span>{{ app.description }}</span>
+      {% if app.description %}<span>{{ app.description }}</span>{% endif %}
+      {% if app.error %}<span class="muted">{{ app.error }}</span>{% endif %}
     </a>
     {% endfor %}
   </div>
-  {% else %}
-  <p class="muted">No applications configured.</p>
-  {% endif %}
+  {% if not services and not analytics_enabled and not ais_summary %}{% endif %}
 
-  {% set warnings = health.warnings + inventory.warnings %}
   <h2>At a glance</h2>
   <div class="stat-grid">
     {% for item in inventory.summary %}
@@ -40,23 +106,6 @@
 
   <h2>Operations</h2>
   {% include "_operations.html" %}
-
-  <h2>AIS report</h2>
-  <div class="card">
-    {% if ais_summary %}
-      <p>
-        Latest AIS report generated {{ ais_summary.generated_at or "—" }} —
-        {% if ais_summary.verdict_counts %}
-          {% for verdict, count in ais_summary.verdict_counts.items() %}{{ verdict }}: {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}
-        {% else %}
-          no refinements
-        {% endif %}
-      </p>
-      <p class="muted"><a href="{{ url_for('aisreport.page') }}">Open AIS report</a></p>
-    {% else %}
-      <p class="muted">No AIS report yet. <a href="{{ url_for('aisreport.page') }}">Open AIS report</a></p>
-    {% endif %}
-  </div>
 
   {% if views %}
   <h2>Latest analytics</h2>

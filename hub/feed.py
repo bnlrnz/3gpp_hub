@@ -6,15 +6,34 @@ defensive: missing archives, catalogs and databases simply produce no events.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
-from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    Response,
+    current_app,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+
+from . import auth
 
 bp = Blueprint("feed", __name__)
+
+PAGE_LIMIT = 100
+PAGE_LIMIT_MAX = 500
+DATA_LIMIT_MAX = 1000
+EXPORT_LIMIT = 5000
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -117,6 +136,7 @@ def _event(
     subject: str = "",
     url: str = "",
     payload: dict | None = None,
+    created_at: str | None = None,
 ) -> dict:
     return {
         "key": key,
@@ -128,7 +148,7 @@ def _event(
         "subject": subject,
         "url": url,
         "payload": payload or {},
-        "created_at": _now(),
+        "created_at": created_at or _now(),
     }
 
 
@@ -423,20 +443,64 @@ def record_spec_changes(config) -> list[dict]:
 # -- reading and matching ------------------------------------------------
 
 
-def _limit(value: object, default: int = 100) -> int:
+def _limit(value: object, default: int = 100, maximum: int = 1000) -> int:
     try:
         number = int(value)
     except (TypeError, ValueError):
         return default
-    return max(1, min(number, 1000))
+    return max(1, min(number, maximum))
 
 
-def recent_events(config, limit=100, kind=None, source=None, severity=None, q=None) -> list[dict]:
-    """Return stored events, newest first, optionally filtered."""
-    con = _connect(config, create=False)
-    if con is None:
-        return []
+def _offset(value: object) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, number)
 
+
+def _parse_date(value: object) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    return parsed.isoformat()
+
+
+def _date_bounds(date_from: str | None, date_to: str | None) -> tuple[str | None, str | None]:
+    """Turn local YYYY-MM-DD bounds into UTC ISO boundaries for stored events."""
+    start = end = None
+    if date_from:
+        day = datetime.strptime(date_from, "%Y-%m-%d").date()
+        start = (
+            datetime.combine(day, time.min)
+            .astimezone()
+            .astimezone(timezone.utc)
+            .isoformat(timespec="seconds")
+        )
+    if date_to:
+        day = datetime.strptime(date_to, "%Y-%m-%d").date() + timedelta(days=1)
+        end = (
+            datetime.combine(day, time.min)
+            .astimezone()
+            .astimezone(timezone.utc)
+            .isoformat(timespec="seconds")
+        )
+    return start, end
+
+
+def _event_conditions(
+    *,
+    kind=None,
+    source=None,
+    severity=None,
+    q=None,
+    date_from=None,
+    date_to=None,
+) -> tuple[list[str], list[object]]:
     conditions: list[str] = []
     params: list[object] = []
     for column, value in (("kind", kind), ("source", source), ("severity", severity)):
@@ -449,12 +513,46 @@ def recent_events(config, limit=100, kind=None, source=None, severity=None, q=No
             "(title LIKE ? OR detail LIKE ? OR subject LIKE ? OR kind LIKE ? OR source LIKE ?)"
         )
         params.extend([pattern] * 5)
+    start, end = _date_bounds(_parse_date(date_from), _parse_date(date_to))
+    if start:
+        conditions.append("created_at >= ?")
+        params.append(start)
+    if end:
+        conditions.append("created_at < ?")
+        params.append(end)
+    return conditions, params
 
+
+def recent_events(
+    config,
+    limit=100,
+    kind=None,
+    source=None,
+    severity=None,
+    q=None,
+    date_from=None,
+    date_to=None,
+    offset=0,
+) -> list[dict]:
+    """Return stored events, newest first, optionally filtered and paginated."""
+    con = _connect(config, create=False)
+    if con is None:
+        return []
+
+    conditions, params = _event_conditions(
+        kind=kind,
+        source=source,
+        severity=severity,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+    )
     sql = "SELECT * FROM events"
     if conditions:
         sql += " WHERE " + " AND ".join(conditions)
-    sql += " ORDER BY id DESC LIMIT ?"
-    params.append(_limit(limit))
+    sql += " ORDER BY id DESC LIMIT ? OFFSET ?"
+    params.append(_limit(limit, maximum=EXPORT_LIMIT))
+    params.append(_offset(offset))
 
     try:
         rows = con.execute(sql, params).fetchall()
@@ -463,6 +561,38 @@ def recent_events(config, limit=100, kind=None, source=None, severity=None, q=No
     finally:
         con.close()
     return [_row_to_event(row) for row in rows]
+
+
+def count_events(
+    config,
+    kind=None,
+    source=None,
+    severity=None,
+    q=None,
+    date_from=None,
+    date_to=None,
+) -> int:
+    con = _connect(config, create=False)
+    if con is None:
+        return 0
+    conditions, params = _event_conditions(
+        kind=kind,
+        source=source,
+        severity=severity,
+        q=q,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    sql = "SELECT count(*) FROM events"
+    if conditions:
+        sql += " WHERE " + " AND ".join(conditions)
+    try:
+        row = con.execute(sql, params).fetchone()
+    except sqlite3.Error:
+        return 0
+    finally:
+        con.close()
+    return int(row[0]) if row else 0
 
 
 def matches_watchlist(config, event: dict) -> bool:
@@ -517,37 +647,90 @@ def format_events(events: list[dict]) -> str:
 
 
 def _filters() -> dict:
+    date_from = _parse_date(request.args.get("from"))
+    date_to = _parse_date(request.args.get("to"))
     return {
         "kind": (request.args.get("kind") or "").strip(),
         "source": (request.args.get("source") or "").strip(),
         "severity": (request.args.get("severity") or "").strip(),
         "q": (request.args.get("q") or "").strip(),
+        "date_from": date_from or "",
+        "date_to": date_to or "",
     }
 
 
-def _filtered(config, filters: dict, limit: int = 100) -> list[dict]:
+def _filter_args(filters: dict) -> dict:
+    mapping = (
+        ("kind", "kind"),
+        ("source", "source"),
+        ("severity", "severity"),
+        ("q", "q"),
+        ("date_from", "from"),
+        ("date_to", "to"),
+    )
+    return {
+        arg: filters.get(key)
+        for key, arg in mapping
+        if filters.get(key)
+    }
+
+
+def _filter_kwargs(filters: dict) -> dict:
+    return {
+        "kind": filters.get("kind") or None,
+        "source": filters.get("source") or None,
+        "severity": filters.get("severity") or None,
+        "q": filters.get("q") or None,
+        "date_from": filters.get("date_from") or None,
+        "date_to": filters.get("date_to") or None,
+    }
+
+
+def _filtered(config, filters: dict, limit: int = PAGE_LIMIT, offset: int = 0) -> list[dict]:
     return recent_events(
         config,
-        limit=limit,
-        kind=filters["kind"] or None,
-        source=filters["source"] or None,
-        severity=filters["severity"] or None,
-        q=filters["q"] or None,
+        limit=_limit(limit, default=PAGE_LIMIT, maximum=EXPORT_LIMIT),
+        offset=_offset(offset),
+        **_filter_kwargs(filters),
     )
+
+
+def _has_filters(filters: dict) -> bool:
+    return any(filters.get(key) for key in ("kind", "source", "severity", "q", "date_from", "date_to"))
 
 
 def page_context(config, filters: dict | None = None) -> dict:
     """Template context for the changes feed (shared by /changes and /actions)."""
     filters = _filters() if filters is None else filters
-    events = _filtered(config, filters)
+    limit = _limit(request.args.get("limit"), default=PAGE_LIMIT, maximum=PAGE_LIMIT_MAX)
+    offset = _offset(request.args.get("offset"))
+    events = _filtered(config, filters, limit=limit, offset=offset)
+    matched_count = count_events(config, **_filter_kwargs(filters))
     all_events = recent_events(config, limit=500)
     watched_count = sum(1 for event in all_events if matches_watchlist(config, event))
+    filter_args = _filter_args(filters)
+    filter_qs = urlencode(filter_args)
+    next_offset = offset + len(events) if offset + len(events) < matched_count else None
+    load_more_url = None
+    if next_offset is not None:
+        load_more_url = f"{request.path}?{urlencode({**filter_args, 'offset': next_offset, 'limit': limit})}"
+    refresh_next = request.full_path.rstrip("?")
     return {
         "events": events,
         "watchlist": config.watchlist,
         "watched_count": watched_count,
         "total_count": len(all_events),
+        "matched_count": matched_count,
         "filters": filters,
+        "filter_args": filter_args,
+        "filter_qs": filter_qs,
+        "has_filters": _has_filters(filters),
+        "limit": limit,
+        "offset": offset,
+        "next_offset": next_offset,
+        "load_more_url": load_more_url,
+        "clear_url": request.path,
+        "refresh_next": refresh_next,
         "kinds": sorted({event["kind"] for event in all_events}),
         "sources": sorted({event["source"] for event in all_events}),
         "severities": sorted({event["severity"] for event in all_events}),
@@ -561,8 +744,10 @@ def page():
 
 
 @bp.post("/changes/refresh")
+@auth.operator_required
 def refresh():
     config = current_app.config["HUB"]
+    auth.require_csrf()
     record_spec_changes(config)
     target = (request.form.get("next") or "").strip()
     if target.startswith("/") and not target.startswith("//"):
@@ -574,4 +759,43 @@ def refresh():
 def data():
     config = current_app.config["HUB"]
     filters = _filters()
-    return jsonify(_filtered(config, filters, limit=request.args.get("limit", 100)))
+    limit = _limit(request.args.get("limit"), default=PAGE_LIMIT, maximum=DATA_LIMIT_MAX)
+    offset = _offset(request.args.get("offset"))
+    return jsonify(list(_filtered(config, filters, limit=limit, offset=offset)))
+
+
+def _export_events(config, filters: dict) -> list[dict]:
+    return _filtered(config, filters, limit=EXPORT_LIMIT, offset=0)
+
+
+@bp.get("/changes/export.csv")
+def export_csv():
+    config = current_app.config["HUB"]
+    filters = _filters()
+    events = _export_events(config, filters)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    columns = (
+        "id", "created_at", "kind", "source", "severity",
+        "subject", "title", "detail", "url",
+    )
+    writer.writerow(columns)
+    for event in events:
+        writer.writerow([event.get(column, "") for column in columns])
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="feed.csv"'},
+    )
+
+
+@bp.get("/changes/export.json")
+def export_json():
+    config = current_app.config["HUB"]
+    filters = _filters()
+    events = _export_events(config, filters)
+    return Response(
+        json.dumps(events, indent=2),
+        mimetype="application/json",
+        headers={"Content-Disposition": 'attachment; filename="feed.json"'},
+    )

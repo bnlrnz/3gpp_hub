@@ -340,3 +340,33 @@ health_url = "http://sa3.example/health"
         assert src in body
         assert body.find(src) < body.find(f"<strong>{name}</strong>")
     assert body.count('class="app-icon"') == 2
+
+
+def test_health_page_live_refresh_markup(tmp_path, monkeypatch):
+    config = make_config(tmp_path, """
+[state]
+dir = "state"
+
+[[apps]]
+name = "Butler"
+url = "http://butler.example"
+health_url = "http://butler.example/healthz"
+
+[jobs.ping]
+type = "command"
+command = ["true"]
+""")
+    monkeypatch.setattr(health, "_probe", lambda url, timeout=2.0: (200, 5.0, None))
+    from hub.timefmt import format_timestamp
+
+    page = create_app(config).test_client().get("/health").get_data(as_text=True)
+    assert "data-health-page" in page
+    assert "data-health-generated" in page
+    assert "data-health-warnings" in page
+    assert "data-health-summary" in page
+    assert "data-health-jobs" in page
+    assert 'data-service-card="Butler"' in page
+    assert "data-service-status" in page
+    assert "data-service-latency" in page
+    assert format_timestamp.__name__  # filter is registered
+    assert "<th scope=\"col\">Job</th>" in page

@@ -41,6 +41,25 @@ icon = "logos/sa3-doc-manager.svg"
 # url = "http://127.0.0.1:8000"
 # description = "Track one SA3 meeting"
 
+# Optional explicit search endpoint for the global /search page. Known apps
+# (Spec Butler, SCAS Browser, SA3 Document Manager) are discovered by name or
+# category and default to <url>/api/search, <url>/search?format=json and
+# <url>/meetings; set search_url only to override that endpoint.
+# search_url = "https://example.invalid/custom-search"
+
+# --- Meeting windows -----------------------------------------------------
+# Optional [[meetings]] entries show a banner on the Overview page only while
+# now is inside start..end (inclusive). Values are ISO dates or datetimes;
+# date-only ends cover the whole day, naive values use local time, and values
+# with an offset/Z are respected.
+# [[meetings]]
+# name = "SA3#131 Calgary"
+# start = "2026-12-14"
+# end = "2026-12-18"
+# location = "Calgary"
+# url = "https://sa3.example/webui"
+# description = "SA3 meeting week — check TDocs and Mirko links"
+
 # --- Jobs ---------------------------------------------------------------
 # `type = "command"` runs one argv. `type = "scas"` rebuilds the SCAS
 # database from the downloader + doc processor. Only `schedule = "daily"`

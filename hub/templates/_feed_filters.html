@@ -1,0 +1,61 @@
+<div class="toolbar">
+  <form method="get" action="{{ filter_action }}" class="toolbar filter-form">
+    <div class="field">
+      <label for="filter-kind">Kind</label>
+      <select id="filter-kind" name="kind" data-auto-submit>
+        <option value="">All kinds</option>
+        {% for kind in kinds %}
+        <option value="{{ kind }}" {% if filters.kind == kind %}selected{% endif %}>{{ kind }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="filter-source">Source</label>
+      <select id="filter-source" name="source" data-auto-submit>
+        <option value="">All sources</option>
+        {% for source in sources %}
+        <option value="{{ source }}" {% if filters.source == source %}selected{% endif %}>{{ source }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="filter-severity">Severity</label>
+      <select id="filter-severity" name="severity" data-auto-submit>
+        <option value="">All severities</option>
+        {% for severity in severities %}
+        <option value="{{ severity }}" {% if filters.severity == severity %}selected{% endif %}>{{ severity }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="filter-from">From</label>
+      <input id="filter-from" type="date" name="from" value="{{ filters.date_from }}">
+    </div>
+    <div class="field">
+      <label for="filter-to">To</label>
+      <input id="filter-to" type="date" name="to" value="{{ filters.date_to }}">
+    </div>
+    <div class="field">
+      <label for="filter-q">Search</label>
+      <input id="filter-q" type="search" name="q" value="{{ filters.q }}" placeholder="title, detail, subject">
+    </div>
+    <button type="submit">Apply</button>
+    {% if has_filters %}
+    <a class="button-link" href="{{ clear_url }}">Clear filters</a>
+    {% endif %}
+  </form>
+  {% if operator %}
+  <form method="post" action="{{ url_for('feed.refresh') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ refresh_next }}">
+    <button type="submit" class="primary">Refresh</button>
+  </form>
+  {% elif operators_enabled %}
+  <a href="{{ url_for('auth.login', next=request.full_path) }}">Log in to refresh</a>
+  {% endif %}
+</div>
+<div class="toolbar export-links" aria-label="Export filtered feed">
+  <span class="muted">Export filtered feed:</span>
+  <a href="{{ url_for('feed.export_csv') }}{% if filter_qs %}?{{ filter_qs }}{% endif %}">CSV</a>
+  <a href="{{ url_for('feed.export_json') }}{% if filter_qs %}?{{ filter_qs }}{% endif %}">JSON</a>
+</div>

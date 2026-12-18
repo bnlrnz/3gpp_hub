@@ -13,14 +13,27 @@ Markdown file only drops the rendered body and download link.
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
 import re
 from collections import Counter
 from pathlib import Path
 
 import markdown
-from flask import Blueprint, abort, current_app, render_template, send_from_directory
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    current_app,
+    render_template,
+    request,
+    send_from_directory,
+    url_for,
+)
+
+from . import actions
 
 bp = Blueprint("aisreport", __name__)
 
@@ -52,6 +65,32 @@ def latest_md_path(config) -> Path:
     return reports_dir(config) / "latest.md"
 
 
+def render_report_markdown_with_toc(text: str) -> tuple[str, list[dict]]:
+    """Render report Markdown and extract compact heading entries for a TOC."""
+    body = _LEADING_H1.sub("", text, count=1)
+    md = markdown.Markdown(extensions=_MARKDOWN_EXTENSIONS)
+    rendered = md.convert(body)
+    toc: list[dict] = []
+
+    def walk(tokens: list) -> None:
+        for token in tokens or []:
+            if not isinstance(token, dict):
+                continue
+            level = token.get("level")
+            if isinstance(level, int) and level <= 3:
+                toc.append(
+                    {
+                        "id": str(token.get("id") or ""),
+                        "name": str(token.get("name") or ""),
+                        "level": level,
+                    }
+                )
+            walk(token.get("children") or [])
+
+    walk(getattr(md, "toc_tokens", []) or [])
+    return rendered, [entry for entry in toc if entry["id"]]
+
+
 def render_report_markdown(text: str) -> str:
     """Render report Markdown to an HTML fragment.
 
@@ -59,17 +98,23 @@ def render_report_markdown(text: str) -> str:
     title. Raw HTML passes through: ``latest.md`` is generated locally by the
     trusted ``ais_report`` job into the hub's own state dir.
     """
-    body = _LEADING_H1.sub("", text, count=1)
-    return markdown.markdown(body, extensions=_MARKDOWN_EXTENSIONS)
+    rendered, _toc = render_report_markdown_with_toc(text)
+    return rendered
 
 
-def load_latest_markdown_html(config, data: dict | None = None, browser: str = "") -> str | None:
-    """Rendered ``latest.md`` body, or None when the file is absent/unreadable."""
+def load_latest_markdown(config, data: dict | None = None, browser: str = "") -> tuple[str, list[dict]] | None:
+    """Rendered ``latest.md`` body + TOC entries, or None when absent/unreadable."""
     try:
         text = latest_md_path(config).read_text()
     except (OSError, ValueError):
         return None
-    return render_report_markdown(add_report_links(text, data, browser))
+    return render_report_markdown_with_toc(add_report_links(text, data, browser))
+
+
+def load_latest_markdown_html(config, data: dict | None = None, browser: str = "") -> str | None:
+    """Rendered ``latest.md`` body, or None when the file is absent/unreadable."""
+    loaded = load_latest_markdown(config, data, browser)
+    return loaded[0] if loaded else None
 
 
 def _spec_compare_links(data: dict | None, browser: str) -> dict[str, str]:
@@ -215,10 +260,53 @@ def latest_summary(config) -> dict | None:
     }
 
 
+SORT_KEYS = {
+    "refinement_id": lambda item: str(item.get("refinement_id") or "").casefold(),
+    "doc_number": lambda item: str(item.get("doc_number") or "").casefold(),
+    "test_name": lambda item: str(item.get("test_name") or "").casefold(),
+    "valid_as_of": lambda item: str(item.get("valid_as_of") or "").casefold(),
+    "baseline_changed": lambda item: bool(item.get("baseline_changed")),
+    "verdict": lambda item: str(item.get("verdict") or "").casefold(),
+}
+
+
+def _ais_operation(config) -> dict | None:
+    for op in actions.collect_operations(config):
+        if op.get("job_name") == "ais_report" or op.get("name") == "ais_report":
+            return op
+    return None
+
+
+def _filter_sort_refinements(refinements: list[dict], verdict: str, sort: str, direction: str) -> list[dict]:
+    if verdict:
+        wanted = verdict.casefold()
+        refinements = [
+            item
+            for item in refinements
+            if str(item.get("verdict") or "").casefold() == wanted
+            or str(item.get("verdict_label") or "").casefold() == wanted
+        ]
+    key_fn = SORT_KEYS.get(sort)
+    if key_fn is not None:
+        refinements = sorted(refinements, key=key_fn, reverse=(direction == "desc"))
+    return refinements
+
+
+def _ais_url(verdict: str, sort: str = "", direction: str = "asc") -> str:
+    args = {}
+    if verdict:
+        args["verdict"] = verdict
+    if sort:
+        args["sort"] = sort
+        args["dir"] = direction
+    return url_for("aisreport.page", **args)
+
+
 @bp.get("/ais-report")
 def page():
     config = current_app.config["HUB"]
     data = load_latest(config)
+    operation = _ais_operation(config)
     if data is None:
         return render_template(
             "ais_report.html",
@@ -228,11 +316,42 @@ def page():
             browser_base=browser_base(config),
             latest_json=str(latest_json_path(config)),
             report_html=None,
+            report_toc=[],
             md_available=False,
+            ais_operation=operation,
+            selected_verdict="",
+            sort_key="",
+            sort_dir="asc",
+            verdict_options=[],
+            sort_links={},
+            verdict_links={},
         )
     browser = browser_base(config)
     prepared = prepare_report(data, browser)
-    report_html = load_latest_markdown_html(config, data, browser)
+    all_refinements = prepared["refinements"]
+    verdict_options = sorted(
+        {
+            str(item.get("verdict_label") or item.get("verdict") or "")
+            for item in all_refinements
+            if item.get("verdict")
+        },
+        key=str.casefold,
+    )
+    selected_verdict = (request.args.get("verdict") or "").strip()
+    sort_key = (request.args.get("sort") or "").strip()
+    if sort_key not in SORT_KEYS:
+        sort_key = ""
+    sort_dir = "desc" if request.args.get("dir") == "desc" else "asc"
+    prepared["refinements"] = _filter_sort_refinements(
+        all_refinements, selected_verdict, sort_key, sort_dir
+    )
+    sort_links = {}
+    for key in SORT_KEYS:
+        next_dir = "desc" if sort_key == key and sort_dir == "asc" else "asc"
+        sort_links[key] = _ais_url(selected_verdict, key, next_dir)
+    verdict_links = {option: _ais_url(option, sort_key, sort_dir) for option in verdict_options}
+    markdown_loaded = load_latest_markdown(config, data, browser)
+    report_html, report_toc = markdown_loaded if markdown_loaded else (None, [])
     return render_template(
         "ais_report.html",
         available=True,
@@ -241,7 +360,15 @@ def page():
         browser_base=browser,
         latest_json=str(latest_json_path(config)),
         report_html=report_html,
+        report_toc=report_toc,
         md_available=report_html is not None,
+        ais_operation=operation,
+        selected_verdict=selected_verdict,
+        sort_key=sort_key,
+        sort_dir=sort_dir,
+        verdict_options=verdict_options,
+        sort_links=sort_links,
+        verdict_links=verdict_links,
     )
 
 
@@ -257,4 +384,45 @@ def report_md():
         as_attachment=True,
         download_name=DOWNLOAD_NAME,
         mimetype="text/markdown",
+    )
+
+
+@bp.get("/ais-report/refinements.csv")
+def refinements_csv():
+    config = current_app.config["HUB"]
+    data = load_latest(config)
+    if data is None:
+        abort(404)
+    prepared = prepare_report(data, browser_base(config))
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    columns = (
+        "refinement_id",
+        "doc_number",
+        "db_doc_number",
+        "section_nr",
+        "test_name",
+        "valid_as_of",
+        "old_ver",
+        "new_ver",
+        "old_doc",
+        "new_doc",
+        "baseline_changed",
+        "verdict",
+        "verdict_label",
+        "truncated",
+    )
+    writer.writerow(columns)
+    for item in prepared["refinements"]:
+        row = []
+        for column in columns:
+            value = item.get(column)
+            if isinstance(value, bool):
+                value = "true" if value else "false"
+            row.append("" if value is None else value)
+        writer.writerow(row)
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="ais-n2-refinements.csv"'},
     )

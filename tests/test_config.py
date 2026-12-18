@@ -339,3 +339,71 @@ def test_rejects_invalid_actions(tmp_path):
             assert message in str(error)
         else:
             raise AssertionError(f"expected ValueError for {body!r}")
+
+
+def test_loads_meetings_and_search_url(tmp_path):
+    path = write_config(tmp_path, """
+[state]
+dir = "state"
+
+[[apps]]
+name = "Spec Butler"
+url = "https://butler.example"
+search_url = "https://butler.example/custom"
+
+[[meetings]]
+name = "SA3#131 Calgary"
+start = "2026-12-14"
+end = "2026-12-18"
+location = "Calgary"
+url = "https://sa3.example/webui"
+description = "Meeting week"
+""")
+    config = load(path)
+    assert config.apps[0].search_url == "https://butler.example/custom"
+    meeting = config.meetings[0]
+    assert meeting.name == "SA3#131 Calgary"
+    assert meeting.location == "Calgary"
+    assert meeting.start.date().isoformat() == "2026-12-14"
+    assert meeting.end.hour == 23 and meeting.end.minute == 59
+    assert meeting.start.tzinfo is not None
+
+
+def test_active_meetings_inclusive_and_timezone_aware(tmp_path):
+    from datetime import datetime, timezone
+
+    from hub.config import active_meetings
+
+    path = write_config(tmp_path, """
+[[meetings]]
+name = "Window"
+start = "2026-12-14T08:00:00+00:00"
+end = "2026-12-14T10:00:00Z"
+
+[[meetings]]
+name = "Later"
+start = "2026-12-15T08:00:00+00:00"
+end = "2026-12-15T10:00:00+00:00"
+""")
+    config = load(path)
+    at_start = datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc)
+    at_end = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+    assert [m.name for m in active_meetings(config, at_start)] == ["Window"]
+    assert [m.name for m in active_meetings(config, at_end)] == ["Window"]
+    assert active_meetings(config, datetime(2026, 12, 14, 10, 0, 1, tzinfo=timezone.utc)) == []
+
+
+def test_rejects_invalid_meeting(tmp_path):
+    cases = [
+        ("[[meetings]]\nname = \"X\"\nstart = \"nope\"\nend = \"2026-01-01\"\n", "invalid ISO"),
+        ("[[meetings]]\nname = \"X\"\nstart = \"2026-01-02\"\nend = \"2026-01-01\"\n", "before start"),
+        ("[[meetings]]\nstart = \"2026-01-01\"\nend = \"2026-01-02\"\n", "needs a name"),
+    ]
+    for body, message in cases:
+        path = write_config(tmp_path, body)
+        try:
+            load(path)
+        except ValueError as error:
+            assert message in str(error)
+        else:
+            raise AssertionError(f"expected ValueError for {body!r}")

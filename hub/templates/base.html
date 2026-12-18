@@ -7,18 +7,43 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logos/hub.svg') }}">
   <link rel="alternate icon" type="image/x-icon" href="{{ url_for('static', filename='logos/hub.ico') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='live.js') }}" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}"><img class="brand-icon" src="{{ url_for('static', filename='logos/hub.svg') }}" alt="" width="24" height="24">3GPP Hub</a>
-    <nav class="nav">
-      <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active"{% endif %}>Overview</a>
-      <a href="{{ url_for('health.page') }}" {% if request.endpoint and request.endpoint.startswith('health.') %}class="active"{% endif %}>Health</a>
-      <a href="{{ url_for('actions.page') }}" {% if request.endpoint and (request.endpoint.startswith('actions.') or request.endpoint.startswith('feed.')) %}class="active"{% endif %}>Activity</a>
-      <a href="{{ url_for('analytics.page') }}" {% if request.endpoint and request.endpoint.startswith('analytics.') %}class="active"{% endif %}>Analytics</a>
-      <a href="{{ url_for('aisreport.page') }}" {% if request.endpoint and request.endpoint.startswith('aisreport.') %}class="active"{% endif %}>AIS report</a>
+    {% set analytics_active = request.endpoint and request.endpoint.startswith('analytics.') %}
+    {% set ais_active = request.endpoint and request.endpoint.startswith('aisreport.') %}
+    <nav class="nav" aria-label="Main">
+      <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}class="active" aria-current="page"{% endif %}>Overview</a>
+      <a href="{{ url_for('health.page') }}" {% if request.endpoint and request.endpoint.startswith('health.') %}class="active" aria-current="page"{% endif %}>Health</a>
+      <a href="{{ url_for('actions.page') }}" {% if request.endpoint and (request.endpoint.startswith('actions.') or request.endpoint.startswith('feed.')) %}class="active" aria-current="page"{% endif %}>Activity</a>
+      <details class="nav-menu">
+        <summary {% if analytics_active or ais_active %}class="active"{% endif %}>Tools ▾</summary>
+        <div class="nav-menu-panel">
+          <div class="nav-menu-group">
+            <span class="nav-menu-label">Hub tools</span>
+            <a href="{{ url_for('analytics.page') }}" {% if analytics_active %}class="active" aria-current="page"{% endif %}>Analytics</a>
+            <a href="{{ url_for('aisreport.page') }}" {% if ais_active %}class="active" aria-current="page"{% endif %}>AIS report</a>
+          </div>
+          {% if linked_apps %}
+          <div class="nav-menu-group">
+            <span class="nav-menu-label">Linked apps</span>
+            {% for app in linked_apps %}
+            <a href="{{ app.url }}" target="_blank" rel="noreferrer" class="external-link">{{ app.name }}<span class="external-cue" aria-hidden="true"> ↗</span><span class="sr-only"> (opens in new tab)</span></a>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+      </details>
     </nav>
+    <form class="topbar-search" method="get" action="{{ url_for('search.page') }}" role="search">
+      <label class="sr-only" for="topbar-search-input">Search all tools</label>
+      <input id="topbar-search-input" type="search" name="q" value="{{ request.args.get('q', '') if request.endpoint == 'search.page' else '' }}" placeholder="Search tools…" autocomplete="off">
+      <button type="submit" aria-label="Search all tools">Search</button>
+    </form>
     <div class="operator-nav">
       {% if operator %}
         <span class="pill ok">operator</span>
@@ -33,7 +58,7 @@
       {% endif %}
     </div>
   </header>
-  <main>
+  <main id="main-content" tabindex="-1">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, message in messages %}
         <p class="notice {% if category == 'error' %}error{% endif %}">{{ message }}</p>

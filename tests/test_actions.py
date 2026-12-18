@@ -310,3 +310,43 @@ def test_action_run_honours_safe_next(tmp_path):
     )
     assert "/actions" in response.headers["Location"]
     wait(config, "echo")
+
+
+def test_operations_status_endpoint_and_live_markup(tmp_path):
+    config = make_config(tmp_path)
+    # Add an unwrapped standalone job alongside the wrapped one.
+    from hub.config import Job
+
+    config.jobs["unwrapped"] = Job(name="unwrapped", type="command", command=["true"])
+    client = create_app(config).test_client()
+    actions.start(config, "echo")
+    wait(config, "echo")
+
+    payload = client.get("/operations/status").get_json()
+    assert set(payload) == {"operations"}
+    assert payload["operations"]["echo"]["status"] == "ok"
+    assert payload["operations"]["ping_job"] is None
+    assert payload["operations"]["unwrapped"] is None
+
+    write_running_status(config, "echo")
+    with client.session_transaction() as session:
+        session["operator"] = True
+        session["csrf"] = "csrf"
+    body = client.get("/actions").get_data(as_text=True)
+    assert "data-live-operations" in body
+    assert 'data-operation="echo"' in body
+    assert 'data-op-run' in body
+    assert 'data-op-status="running"' in body
+    assert 'data-op-started="2026-01-01T00:00:00+00:00"' in body
+
+
+def test_unwrapped_job_status_endpoint(tmp_path):
+    config = make_config(tmp_path)
+    from hub.config import Job
+
+    config.jobs["plain"] = Job(name="plain", type="command", command=["true"])
+    client = create_app(config).test_client()
+    body = client.get("/actions").get_data(as_text=True)
+    assert 'data-operation="plain"' in body
+    payload = client.get("/operations/status").get_json()
+    assert "plain" in payload["operations"]

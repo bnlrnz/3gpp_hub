@@ -181,6 +181,29 @@ def collect_operations(config: Config) -> list[dict]:
     return operations
 
 
+def current_statuses(config: Config) -> dict[str, dict | None]:
+    """Map each operation row name to its current status without probing."""
+    runner = JobRunner(config)
+    job_actions: dict[str, Action] = {}
+    for action in config.actions.values():
+        if action.type == "job" and action.job:
+            job_actions.setdefault(action.job, action)
+
+    statuses: dict[str, dict | None] = {}
+    for job_name in config.jobs:
+        action = job_actions.get(job_name)
+        if action is not None:
+            statuses[action.name] = (
+                read_status(config, action.name) or runner.read_status(job_name)
+            )
+        else:
+            statuses[job_name] = runner.read_status(job_name)
+    for action in config.actions.values():
+        if action.type != "job":
+            statuses[action.name] = read_status(config, action.name)
+    return statuses
+
+
 def _write_status(config: Config, status: dict) -> None:
     path = status_path(config, status["name"])
     tmp = path.with_suffix(".json.tmp")
@@ -487,6 +510,12 @@ def run(name: str):
     else:
         flash(f"Started {status['label']}.", "ok")
     return redirect(safe_next(request.form.get("next"), url_for("actions.page")))
+
+
+@bp.get("/operations/status")
+def operations_status():
+    config = current_app.config["HUB"]
+    return jsonify({"operations": current_statuses(config)})
 
 
 @bp.get("/actions/<name>/status")

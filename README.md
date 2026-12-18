@@ -62,24 +62,53 @@ python -m hub -c config.toml daily      # all schedule="daily" jobs + digest
 python -m hub -c config.toml status
 ```
 
-The landing page lists every configured app first, then shows at-a-glance
-inventory stats, the unified operations list (jobs and actions de-duplicated
-into one row each, with the last result and a **Run** button), the latest
-analytics views, and a recent-changes snippet. Daily jobs are normally driven by
-`deploy/systemd/3gpp-hub-daily.timer`. A daily run always writes
+The top bar has **Overview · Health · Activity · Tools ▾** plus a global
+search box. **Tools** is a no-JS `<details>` menu that lists native hub tools
+(Analytics, AIS report) first and then the linked apps from `[[apps]]` (external,
+opening in a new tab with an external-link cue). Native tools stay in the hub's
+session/theme and get `aria-current="page"` when active.
+
+The Overview landing page probes configured services in parallel and shows a
+compact status strip (app health counts, active warnings linking to `/health`,
+last daily job result/staleness, and a meeting banner while a configured
+meeting window is active). Below it, one **Tools** grid combines the native
+Analytics and AIS report summaries with live health dots for linked apps. The
+rest of the page keeps at-a-glance inventory stats, the unified operations list
+(jobs and actions de-duplicated into one row each, with live status updates and
+a **Run** button), the latest analytics views, and a recent-changes snippet.
+Operations rows poll `/operations/status` while open (elapsed seconds tick every
+second; poll ~2s while running, slower when idle). Daily jobs are normally driven
+by `deploy/systemd/3gpp-hub-daily.timer`. A daily run always writes
 `state/daily.json`, but only sends mail when a job found new document versions or
 failed. Unchanged runs stay silent.
 
+Meeting windows are optional `[[meetings]]` config entries with ISO `start` and
+`end` (date-only ends include the whole day, naive values use local time,
+explicit offsets/`Z` are respected). The banner appears on Overview only while
+now is inside a window; no full meeting orchestration is built in.
+
 Feature pages:
 
+- `/search` — read-only cross-tool search fanning out in parallel (short
+  timeouts) to Spec Butler (`/api/search`), SCAS Browser (`/search?format=json`)
+  and SA3 Document Manager (`/meetings`, matching meeting names). Results are
+  grouped per tool with per-provider errors and links to documents/tests or the
+  SA3 web UI. Providers are discovered from `[[apps]]` by known name/category;
+  an app can override its endpoint with `search_url`.
 - `/health` — service HTTP checks, `/api/status` manifest summaries, job
   freshness, and inventory counts for the spec archive, catalog and SCAS
-  database/zips.
+  database/zips. The page auto-refreshes every 30s from `/health/data` (services,
+  job status/age/staleness, warnings, inventory summary and last-checked time)
+  without breaking the server-rendered no-JS view.
 - `/actions` (Activity) — unified operations list (one row per job plus
   standalone actions, each with a tracked run status) above the change feed:
   SCAS documents, spec PDFs, catalog updates and job/action transitions, with
   a watchlist for notification filtering. `/changes` remains as a legacy
-  deep link to the feed alone.
+  deep link to the feed alone. Feed filters include kind/source/severity,
+  search, and from/to dates; they persist across pagination (“Load more” via
+  `/changes/data` offset/limit) and CSV/JSON exports
+  (`/changes/export.csv`, `/changes/export.json`). The Refresh button is shown
+  only to operators and posts with CSRF protection.
 - `/analytics` — cached, parameterised chart/animation/data runs from
   `3gpp_stats` (incl. the merged attendance/country charts). There is a
   single statistics tool, so no tool selection is shown: the “Everything”
@@ -91,10 +120,12 @@ Feature pages:
   bundles the currently shown views (with `.txt` sidecars) into a
   timestamped zip. See `docs/ANALYTICS.md`.
 - `/ais-report` — the latest AIS/NESAS report: the refinement table
-  (from `state/reports/latest.json`, with SCAS Browser links) followed by the
-  full `state/reports/latest.md` rendered as HTML, plus a download of that
-  Markdown as `ais-n2-report.md` (`/ais-report/report.md`); see “AIS report”
-  below.
+  (from `state/reports/latest.json`, with SCAS Browser links, verdict filter and
+  sortable columns, plus CSV download `/ais-report/refinements.csv`) followed by
+  the full `state/reports/latest.md` rendered as HTML with a sticky heading TOC,
+  plus a download of that Markdown as `ais-n2-report.md`
+  (`/ais-report/report.md`); operators also get an inline Run button for the
+  configured `ais_report` operation. See “AIS report” below.
 
 ## SCAS updates
 
@@ -132,12 +163,24 @@ In NixOS, set `services."3gpp-hub".aisReport.enable` with `script` (path to
 `ais_report_update.py`) and `python` (pymupdf-capable interpreter) to generate
 this job and its Run-button action instead of hand-writing the argv.
 The page shows the JSON refinements as a table with SCAS Browser
-compare/test links, followed by the full Markdown rendered as HTML (which
-carries the spec details); `/ais-report/report.md` downloads that Markdown
-as `ais-n2-report.md`. The landing page shows a tile with the generation
-time and refinement verdict counts. With no `latest.json` the page explains
-how to run the job instead of failing; with JSON but no `latest.md` it
-shows the refinement table only, without the rendered report or download.
+compare/test links, verdict/sort controls and a CSV download; operators get an
+inline Run button (or a login link when not logged in). It is followed by the
+full Markdown rendered as HTML with a sticky TOC generated from its headings;
+`/ais-report/report.md` downloads that Markdown as `ais-n2-report.md`. The
+Overview Tools card shows the generation time and refinement verdict counts.
+With no `latest.json` the page explains how to run the job instead of failing;
+with JSON but no `latest.md` it shows the refinement table only, without the
+rendered report or download.
+
+## Time display and accessibility
+
+Templates format timestamps through a shared Jinja filter as deterministic
+local 24-hour `YYYY-MM-DD HH:MM` (stored UTC ISO values are converted with
+`astimezone()`; unparseable values fall back to their original text).
+`analytics.js` and `live.js` use the same local 24-hour format instead of
+locale-dependent output. Navigation marks the active page with
+`aria-current="page"`, tables use `scope="col"` headers, and every page has a
+skip-to-content link.
 
 ## Mail and watchlist
 
@@ -149,10 +192,11 @@ change feed itself always shows every event. Disabled by default.
 
 ## Actions and operator access
 
-Read pages stay open. Mutating routes — the job **Run** buttons and every entry
-under `[actions.*]` — require an operator session. Set `HUB_OPERATOR_TOKEN` or
-`auth.operator_token_file`; the token is compared in constant time and never
-written to logs. `auth.cookie_secure = true` when served over TLS.
+Read pages stay open. Mutating routes — the job **Run** buttons, every entry
+under `[actions.*]`, and `POST /changes/refresh` — require an operator session
+and a CSRF token. Set `HUB_OPERATOR_TOKEN` or `auth.operator_token_file`; the
+token is compared in constant time and never written to logs.
+`auth.cookie_secure = true` when served over TLS.
 
 Actions are allow-listed in config with `type = "job"` (run an existing job),
 `"command"` (one argv, no shell) or `"http"` (call a REST endpoint). Each run is
@@ -197,6 +241,9 @@ nix flake check
         apps = [
           { name = "Spec Butler"; url = "https://butler.b3lo.de"; healthUrl = "https://butler.b3lo.de/healthz"; statusUrl = "https://butler.b3lo.de/api/status"; }
           { name = "SCAS Browser"; url = "https://scas.b3lo.de"; healthUrl = "https://scas.b3lo.de/healthz"; statusUrl = "https://scas.b3lo.de/api/status"; }
+        ];
+        meetings = [
+          { name = "SA3#131 Calgary"; start = "2026-12-14"; end = "2026-12-18"; location = "Calgary"; url = "https://sa3.b3lo.de/webui"; }
         ];
         jobs.scas_update = {
           type = "scas";
@@ -278,8 +325,9 @@ refreshes the portal participants/meetings snapshots and rebuilds the
 country DB. Generation (`stats.py plot|animate|all|countries`) never
 fetches portal data.
 
-The module generates `config.toml` from Nix options, creates the system user
-and state directory, and installs the service plus the daily timer. Secrets stay
+The module generates `config.toml` from Nix options (including optional
+`apps.*.searchUrl` and `meetings.*` windows), creates the system user and state
+directory, and installs the service plus the daily timer. Secrets stay
 out of the store: use `environmentFile` for `HUB_SMTP_PASSWORD` and
 `HUB_OPERATOR_TOKEN` (or point `auth.operatorTokenFile` at a secret path).
 

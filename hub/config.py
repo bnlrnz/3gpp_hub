@@ -6,6 +6,7 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -54,6 +55,7 @@ class App:
     status_url: str = ""
     category: str = ""
     icon: str = ""  # path under hub/static/, e.g. "logos/spec-butler.svg"
+    search_url: str = ""  # optional explicit search endpoint for this app
 
     def __post_init__(self) -> None:
         if not self.icon:
@@ -159,6 +161,16 @@ class Action:
 
 
 @dataclass
+class Meeting:
+    name: str
+    start: datetime
+    end: datetime
+    url: str = ""
+    description: str = ""
+    location: str = ""
+
+
+@dataclass
 class Config:
     server_host: str
     server_port: int
@@ -171,6 +183,7 @@ class Config:
     analytics: Analytics = field(default_factory=Analytics)
     auth: Auth = field(default_factory=Auth)
     actions: dict[str, Action] = field(default_factory=dict)
+    meetings: list[Meeting] = field(default_factory=list)
 
 
 def _resolve(base: Path, value: str) -> Path:
@@ -244,6 +257,63 @@ def _load_auth(base: Path, raw: dict) -> Auth:
         session_secret_file=_resolve_optional(base, raw.get("session_secret_file")),
         cookie_secure=bool(raw.get("cookie_secure", False)),
     )
+
+
+def _parse_meeting_time(value: object, *, end: bool, field_name: str) -> datetime:
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError(f"meeting needs {field_name}")
+    date_only = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", text))
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError(f"meeting {field_name}: invalid ISO date/datetime {text!r}") from error
+    if date_only:
+        if end:
+            stamp = stamp.replace(hour=23, minute=59, second=59, microsecond=999999)
+        else:
+            stamp = stamp.replace(hour=0, minute=0, second=0, microsecond=0)
+    if stamp.tzinfo is None:
+        # Interpret naive values in the host's local timezone.
+        stamp = stamp.astimezone()
+    return stamp
+
+
+def _load_meetings(raw: list) -> list[Meeting]:
+    meetings: list[Meeting] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("meeting entry must be a table")
+        name = str(item.get("name") or "").strip()
+        if not name:
+            raise ValueError("meeting needs a name")
+        start = _parse_meeting_time(item.get("start"), end=False, field_name="start")
+        end = _parse_meeting_time(item.get("end"), end=True, field_name="end")
+        if end < start:
+            raise ValueError(f"meeting {name!r}: end is before start")
+        meetings.append(
+            Meeting(
+                name=name,
+                start=start,
+                end=end,
+                url=str(item.get("url", "")),
+                description=str(item.get("description", "")),
+                location=str(item.get("location", "")),
+            )
+        )
+    return meetings
+
+
+def active_meetings(config: Config, now: datetime | None = None) -> list[Meeting]:
+    """Return configured meeting windows containing *now* (inclusive)."""
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return [
+        meeting
+        for meeting in getattr(config, "meetings", []) or []
+        if meeting.start <= moment <= meeting.end
+    ]
 
 
 def _load_actions(base: Path, raw: dict, jobs: dict[str, Job]) -> dict[str, Action]:
@@ -323,4 +393,5 @@ def load(path: str | Path) -> Config:
         analytics=_load_analytics(base, data.get("analytics", {}), state_dir),
         auth=_load_auth(base, data.get("auth", {})),
         actions=_load_actions(base, data.get("actions", {}), jobs),
+        meetings=_load_meetings(data.get("meetings", [])),
     )

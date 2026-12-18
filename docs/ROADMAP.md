@@ -35,6 +35,16 @@ Implications:
 - Allow-listed actions of type `job`, `command` and `http`, tracked under
   `state/actions/` and audited in the change feed.
 - `/api/status` manifests in Spec Butler, SCAS Browser and SA3 Document Manager.
+- Tools model in the top nav (`Overview · Health · Activity · Tools ▾`):
+  native hub tools (Analytics, AIS report) plus linked external apps, with one
+  consistent Tools grid on Overview.
+- Live operations/health polling, Overview status strip and optional
+  `[[meetings]]` windows with an active-meeting banner.
+- Global read-only cross-tool search (`/search`), fanning out to configured
+  tools with per-provider errors.
+- Filtered change feed with date ranges, pagination, CSV/JSON export and a
+  CSRF/operator-guarded refresh; deterministic 24-hour local timestamps and
+  accessibility basics (skip link, `aria-current`, `scope="col"`).
 
 ## Next
 
@@ -42,8 +52,9 @@ Implications:
   keeping the current config/file probes as fallback.
 - Add real action entries for Spec Butler fetch/catalog refresh and the SCAS
   pipeline once paths are fixed for the deployment.
-- **Meeting mode**: when a meeting is active, surface the meeting index, TDocs,
-  notifications and Mirko links at the top; collapse it outside meeting weeks.
+- **Meeting mode**: build on the config-driven active-meeting banner to surface
+  the meeting index, TDocs, notifications and Mirko links when a meeting is
+  active; keep it collapsed outside meeting weeks.
 - Watchlist notification routing beyond SMTP (webhook/Matrix/ntfy).
 - Analytics presets and scheduled refreshes through the action runner.
 

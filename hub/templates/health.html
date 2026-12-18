@@ -1,23 +1,22 @@
 {% extends "base.html" %}
 {% block title %}Health · 3GPP Hub{% endblock %}
 {% block content %}
+<div data-health-page>
   <h1>Health</h1>
-  <p class="sub">Service status, job freshness and local inventory. Generated {{ health.generated_at }}.</p>
+  <p class="sub">Service status, job freshness and local inventory. Last checked <span data-health-generated>{{ health.generated_at | format_time }}</span>.</p>
 
   {% set warnings = health.warnings + inventory.warnings %}
-  {% if warnings %}
-    <h2>Warnings</h2>
-    <div class="notice error">
-      <ul>
-        {% for warning in warnings %}
-          <li><span class="muted">{{ warning.source }}</span> — {{ warning.message }}</li>
-        {% endfor %}
-      </ul>
-    </div>
-  {% endif %}
+  <div class="notice error" data-health-warnings {% if not warnings %}hidden{% endif %}>
+    <h2 class="health-warning-title">Warnings</h2>
+    <ul data-health-warnings-list>
+      {% for warning in warnings %}
+        <li><span class="muted">{{ warning.source }}</span> — {{ warning.message }}</li>
+      {% endfor %}
+    </ul>
+  </div>
 
   <h2>Overview</h2>
-  <div class="stat-grid">
+  <div class="stat-grid" data-health-summary>
     {% for item in inventory.summary %}
       <div class="stat">
         <span class="value">{{ item.value }}</span>
@@ -30,13 +29,15 @@
   {% if health.services %}
     <div class="grid cols-auto">
       {% for service in health.services %}
-        <div class="card">
+        <div class="card" data-service-card="{{ service.name }}">
           <span class="app-head service-head">
             {% if service.icon %}<img class="app-icon" src="{{ url_for('static', filename=service.icon) }}" alt="" width="28" height="28">{% endif %}
             <strong>{{ service.name }}</strong>
           </span>
           <div class="muted">{{ service.category or "Uncategorised" }}</div>
+          {% if service.description %}<div class="muted">{{ service.description }}</div>{% endif %}
           <p>
+            <span data-service-status>
             {% if service.ok is none %}
               <span class="pill">no URL</span>
             {% elif service.ok %}
@@ -44,27 +45,27 @@
             {% else %}
               <span class="pill error">failed{% if service.status_code %} {{ service.status_code }}{% endif %}</span>
             {% endif %}
-            {% if service.latency_ms is not none %}
-              <span class="muted">{{ service.latency_ms }} ms</span>
-            {% endif %}
+            </span>
+            <span class="muted" data-service-latency>{% if service.latency_ms is not none %}{{ service.latency_ms }} ms{% endif %}</span>
           </p>
-          {% if service.error %}<p class="muted">{{ service.error }}</p>{% endif %}
-          {% if service.manifest %}
-            <p class="muted">
-              {% if service.manifest.version %}v{{ service.manifest.version }} · {% endif %}
-              {{ service.manifest.health.detail or "no detail" }}
-            </p>
-            {% if service.manifest.data.updated_at %}
-              <p class="muted">data {{ service.manifest.data.updated_at }}</p>
-            {% endif %}
-            {% if service.manifest.data.counts is mapping %}
+          <p class="muted" data-service-error {% if not service.error %}hidden{% endif %}>{{ service.error or "" }}</p>
+          <div data-service-manifest>
+            {% if service.manifest %}
               <p class="muted">
-                {% for key, value in service.manifest.data.counts.items() %}{{ key }} {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}
+                {% if service.manifest.version %}v{{ service.manifest.version }} · {% endif %}
+                {{ service.manifest.health.detail or "no detail" }}
               </p>
+              {% if service.manifest.data.updated_at %}
+                <p class="muted">data {{ service.manifest.data.updated_at | format_time }}</p>
+              {% endif %}
+              {% if service.manifest.data.counts is mapping %}
+                <p class="muted">
+                  {% for key, value in service.manifest.data.counts.items() %}{{ key }} {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}
+                </p>
+              {% endif %}
             {% endif %}
-          {% elif service.manifest_error %}
-            <p class="muted">manifest: {{ service.manifest_error }}</p>
-          {% endif %}
+          </div>
+          <p class="muted" data-service-manifest-error {% if not service.manifest_error %}hidden{% endif %}>{% if service.manifest_error %}manifest: {{ service.manifest_error }}{% endif %}</p>
           {% if service.url %}
             <p class="muted"><a href="{{ service.url }}">{{ service.url }}</a></p>
           {% endif %}
@@ -81,23 +82,23 @@
       <table>
         <thead>
           <tr>
-            <th>Job</th>
-            <th>Schedule</th>
-            <th>Status</th>
-            <th>Finished</th>
-            <th>Age</th>
+            <th scope="col">Job</th>
+            <th scope="col">Schedule</th>
+            <th scope="col">Status</th>
+            <th scope="col">Finished</th>
+            <th scope="col">Age</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody data-health-jobs>
           {% for job in health.jobs %}
             <tr>
               <td>
                 <strong>{{ job.name }}</strong>
-                {% if job.stale %}<span class="pill warn">stale</span>{% endif %}
-                {% if job.error %}<div class="muted">{{ job.error }}</div>{% endif %}
+                <span data-job-stale>{% if job.stale %}<span class="pill warn">stale</span>{% endif %}</span>
+                <div class="muted" data-job-error {% if not job.error %}hidden{% endif %}>{{ job.error or "" }}</div>
               </td>
               <td>{{ job.schedule }}</td>
-              <td>
+              <td data-job-status>
                 {% if job.status == "ok" %}
                   <span class="pill ok">ok</span>
                 {% elif job.status == "failed" %}
@@ -108,18 +109,14 @@
                   <span class="pill">{{ job.status }}</span>
                 {% endif %}
               </td>
-              <td>
-                {% if job.finished %}{{ job.finished }}{% else %}<span class="muted">never</span>{% endif %}
+              <td data-job-finished>
+                {% if job.finished %}{{ job.finished | format_time }}{% else %}<span class="muted">never</span>{% endif %}
               </td>
-              <td>
+              <td data-job-age>
                 {% if job.age_s is none %}
                   —
-                {% elif job.age_s < 3600 %}
-                  {{ job.age_s }} s
-                {% elif job.age_s < 86400 %}
-                  {{ (job.age_s / 3600) | round(1) }} h
                 {% else %}
-                  {{ (job.age_s / 86400) | round(1) }} d
+                  {{ job.age_s | format_age }}
                 {% endif %}
               </td>
             </tr>
@@ -155,7 +152,7 @@
         Catalog:
         {% if archive.catalog.exists %}
           {{ archive.catalog.specs }} specs
-          {% if archive.catalog.generated_at %}· generated {{ archive.catalog.generated_at }}{% endif %}
+          {% if archive.catalog.generated_at %}· generated {{ archive.catalog.generated_at | format_time }}{% endif %}
         {% else %}
           not available
         {% endif %}
@@ -218,7 +215,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Document</th><th>Spec</th><th>Release</th><th>Version</th><th>NF</th></tr>
+            <tr><th scope="col">Document</th><th scope="col">Spec</th><th scope="col">Release</th><th scope="col">Version</th><th scope="col">NF</th></tr>
           </thead>
           <tbody>
             {% for doc in scas.latest %}
@@ -271,4 +268,5 @@
       </details>
     {% endif %}
   {% endif %}
+</div>
 {% endblock %}

@@ -20,8 +20,21 @@ let
       status_url = app.statusUrl;
       category = app.category;
       icon = app.icon;
+      search_url = app.searchUrl;
     }
   ) cfg.apps;
+
+  meetings = map (
+    meeting:
+    lib.filterAttrs (_: value: value != null) {
+      name = meeting.name;
+      start = meeting.start;
+      end = meeting.end;
+      url = meeting.url;
+      description = meeting.description;
+      location = meeting.location;
+    }
+  ) cfg.meetings;
 
   analyticsTools = map (
     tool:
@@ -175,6 +188,9 @@ let
     }
     // lib.optionalAttrs (cfg.notify.passwordFile != null) {
       password_file = cfg.notify.passwordFile;
+    }
+    // lib.optionalAttrs (cfg.meetings != [ ]) {
+      inherit meetings;
     };
   };
 
@@ -296,11 +312,54 @@ in
               default = "";
               description = "Optional icon under hub/static/, e.g. logos/spec-butler.svg.";
             };
+            searchUrl = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Optional explicit endpoint used by the global /search page.";
+            };
           };
         }
       );
       default = [ ];
-      description = "Applications shown on the landing page.";
+      description = "Linked applications shown on the landing page and in the Tools menu.";
+    };
+
+    meetings = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.str;
+              description = "Display name for the meeting window.";
+            };
+            start = lib.mkOption {
+              type = lib.types.str;
+              description = "Inclusive ISO date or datetime when the meeting window opens.";
+            };
+            end = lib.mkOption {
+              type = lib.types.str;
+              description = "Inclusive ISO date or datetime when the meeting window closes (date-only includes the whole day).";
+            };
+            url = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Optional link to the meeting page or tool.";
+            };
+            description = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Optional one-line meeting note.";
+            };
+            location = lib.mkOption {
+              type = lib.types.str;
+              default = "";
+              description = "Optional meeting location.";
+            };
+          };
+        }
+      );
+      default = [ ];
+      description = "Optional meeting windows; an active window shows a banner on the Overview page.";
     };
 
     jobs = lib.mkOption {

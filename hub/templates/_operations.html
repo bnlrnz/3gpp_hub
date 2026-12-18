@@ -1,12 +1,14 @@
 {% if operations %}
 <div class="table-wrap">
-<table>
+<table data-live-operations>
   <thead>
-    <tr><th>Operation</th><th>Type</th><th>Schedule</th><th>Last run</th><th>Result</th><th></th></tr>
+    <tr><th scope="col">Operation</th><th scope="col">Type</th><th scope="col">Schedule</th><th scope="col">Last run</th><th scope="col">Result</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
   </thead>
   <tbody>
     {% for op in operations %}
-    <tr id="operation-{{ op.name }}">
+    <tr id="operation-{{ op.name }}" data-operation="{{ op.name }}"
+        data-op-status="{{ op.status.status if op.status else '' }}"
+        data-op-started="{{ op.status.started if op.status and op.status.status == 'running' else '' }}">
       <td>
         <strong>{{ op.label }}</strong>
         {% if op.wrapped %}<div class="muted">job {{ op.job_name }}</div>{% elif op.job_name %}<div class="muted">{{ op.job_name }}</div>{% endif %}
@@ -14,20 +16,17 @@
       </td>
       <td><span class="pill">{{ op.type }}</span></td>
       <td class="muted">{{ op.schedule or "—" }}</td>
-      <td class="muted">
-        {% if op.status and (op.status.finished or op.status.started) %}{{ op.status.finished or op.status.started }}{% else %}never{% endif %}
+      <td class="muted" data-op-last>
+        {% if op.status and (op.status.finished or op.status.started) %}{{ (op.status.finished or op.status.started) | format_time }}{% else %}never{% endif %}
       </td>
-      <td>
-        {% if op.status %}
-          <span class="badge {{ op.status.status }}">{{ op.status.status }}</span>
-          {% if op.status.duration_s is not none and op.status.duration_s is defined %}<span class="muted"> {{ op.status.duration_s }}s</span>{% endif %}
-          {% if op.status.error %}<div class="muted">{{ op.status.error.split('\n')[0] }}</div>{% endif %}
-          {% if op.status.output %}
-          <details><summary>output</summary><pre>{{ op.status.output }}</pre></details>
-          {% endif %}
-        {% else %}
-          <span class="muted">never run</span>
-        {% endif %}
+      <td data-op-result>
+        <span data-op-badge>{% if op.status %}<span class="badge {{ op.status.status }}">{{ op.status.status }}</span>{% endif %}</span>
+        <span class="muted" data-op-duration>{% if op.status and op.status.duration_s is not none %}{{ op.status.duration_s }}s{% endif %}</span>
+        <span class="muted" data-op-never {% if op.status %}hidden{% endif %}>never run</span>
+        <div class="muted" data-op-error {% if not op.status or not op.status.error %}hidden{% endif %}>{{ op.status.error.split('\n')[0] if op.status and op.status.error else "" }}</div>
+        <details data-op-output {% if not op.status or not op.status.output %}hidden{% endif %}>
+          <summary>output</summary><pre data-op-output-text>{{ op.status.output if op.status and op.status.output else "" }}</pre>
+        </details>
         {% if op.divergence %}
           {% if op.divergence.differ %}
           <div class="warn">data diverges from viewer: canonical {{ op.divergence.canonical }} / viewer {{ op.divergence.viewer }}{% if op.divergence.ais %} · AIS {{ op.divergence.ais.canonical }} vs {{ op.divergence.ais.viewer }}{% endif %}</div>
@@ -42,7 +41,7 @@
               {% if op.confirm %}data-confirm="Run {{ op.label }}?" onsubmit="return confirm(this.dataset.confirm)"{% endif %}>
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
           <input type="hidden" name="next" value="{{ request.path }}">
-          <button type="submit" class="primary"
+          <button type="submit" class="primary" data-op-run
             {% if op.status and op.status.status == 'running' %}disabled{% endif %}>Run</button>
         </form>
         {% elif operators_enabled %}

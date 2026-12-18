@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 from pathlib import Path
 
@@ -258,6 +260,20 @@ def test_recent_events_filters(tmp_path):
     assert len(feed.recent_events(config, limit=1)) == 1
 
 
+def login(client):
+    with client.session_transaction() as sess:
+        sess["operator"] = True
+        sess["csrf"] = "test-csrf"
+    return "test-csrf"
+
+
+def refresh(client, next_url=None):
+    data = {"_csrf": login(client)}
+    if next_url:
+        data["next"] = next_url
+    return client.post("/changes/refresh", data=data)
+
+
 def test_page_get_refresh_and_json(tmp_path):
     archive = tmp_path / "archive"
     archive.mkdir()
@@ -272,11 +288,11 @@ def test_page_get_refresh_and_json(tmp_path):
     assert "No events yet." in response.get_data(as_text=True)
 
     # The first refresh establishes the baseline and records nothing.
-    assert client.post("/changes/refresh").status_code == 302
+    assert refresh(client).status_code == 302
     assert feed.recent_events(config) == []
 
     (archive / "33511-k00.pdf").write_text("pdf")
-    assert client.post("/changes/refresh").status_code == 302
+    assert refresh(client).status_code == 302
 
     body = client.get("/changes").get_data(as_text=True)
     assert "33511-k00.pdf" in body
@@ -307,3 +323,88 @@ def test_format_events(tmp_path):
     assert "New SCAS document 33511-k00" in text
     assert "[info]" in text
     assert feed.format_events([]) == "No changes."
+
+
+def test_refresh_requires_operator_and_csrf(tmp_path):
+    config = make_config(tmp_path)
+    client = create_app(config).test_client()
+    response = client.post("/changes/refresh", data={"_csrf": "x"})
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+    with client.session_transaction() as sess:
+        sess["operator"] = True
+        sess["csrf"] = "csrf"
+    assert client.post("/changes/refresh", data={"_csrf": "bad"}).status_code == 400
+    assert client.post("/changes/refresh", data={"_csrf": "csrf"}).status_code == 302
+
+
+def test_feed_filters_dates_pagination_and_exports(tmp_path):
+    config = make_config(tmp_path)
+    feed.record_events(config, [
+        feed.make_event(
+            key="a", kind="job.failed", source="jobs", severity="error",
+            title='Boom, "very" bad', detail="line1\nline2",
+            created_at="2026-12-10T01:00:00+00:00",
+        ),
+        feed.make_event(
+            key="b", kind="spec.new_pdf", source="spec", severity="info",
+            title="New PDF", subject="33.511",
+            created_at="2026-12-12T01:00:00+00:00",
+        ),
+        feed.make_event(
+            key="c", kind="action.ok", source="actions", severity="info",
+            title="Action ok",
+            created_at="2026-12-14T01:00:00+00:00",
+        ),
+    ])
+    client = create_app(config).test_client()
+
+    # Date range (inclusive local dates) and search filter.
+    data = client.get("/changes/data?from=2026-12-12&to=2026-12-12").get_json()
+    assert [event["kind"] for event in data] == ["spec.new_pdf"]
+    data = client.get("/changes/data?q=Boom").get_json()
+    assert [event["kind"] for event in data] == ["job.failed"]
+
+    # Pagination via limit/offset and Load more on the server-rendered page.
+    page1 = client.get("/changes?limit=2").get_data(as_text=True)
+    assert "Action ok" in page1
+    assert "New PDF" in page1
+    assert "Boom" not in page1
+    assert "Load more" in page1
+    assert "offset=2" in page1
+    page2 = client.get("/changes?limit=2&offset=2").get_data(as_text=True)
+    assert "Boom" in page2
+    assert "New PDF" not in page2
+    assert [event["kind"] for event in client.get("/changes/data?limit=1&offset=1").get_json()] == ["spec.new_pdf"]
+
+    # Exports preserve filters and quote CSV fields properly.
+    response = client.get("/changes/export.csv?kind=job.failed")
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    assert "attachment" in response.headers.get("Content-Disposition", "")
+    rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
+    assert rows[1][6] == 'Boom, "very" bad'
+    exported = client.get("/changes/export.json?from=2026-12-12&to=2026-12-14").get_json()
+    assert [event["key"] for event in exported] == ["c", "b"]
+    assert "Content-Disposition" in client.get("/changes/export.json").headers
+
+    # Filter parameters persist across pagination and exports.
+    body = client.get("/changes?kind=spec.new_pdf&q=PDF").get_data(as_text=True)
+    assert "Clear filters" in body
+    assert "export.csv?kind=spec.new_pdf&amp;q=PDF" in body
+    assert "export.json?kind=spec.new_pdf&amp;q=PDF" in body
+
+
+def test_feed_refresh_button_only_for_operator_with_csrf(tmp_path):
+    config = make_config(tmp_path)
+    body = create_app(config).test_client().get("/changes").get_data(as_text=True)
+    assert 'action="/changes/refresh"' not in body
+
+    client = create_app(config).test_client()
+    with client.session_transaction() as sess:
+        sess["operator"] = True
+        sess["csrf"] = "csrf"
+    body = client.get("/changes").get_data(as_text=True)
+    assert 'action="/changes/refresh"' in body
+    assert 'name="_csrf" value="csrf"' in body

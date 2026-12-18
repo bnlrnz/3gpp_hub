@@ -1,8 +1,11 @@
+import csv
+import io
 import json
 from pathlib import Path
 
 from hub import aisreport
 from hub.config import Job, load
+from hub.timefmt import format_timestamp
 from hub.web import create_app
 
 
@@ -116,8 +119,9 @@ def test_report_page_renders_refinements_and_links(tmp_path):
     response = create_app(config).test_client().get("/ais-report")
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    # meta line
-    assert "2026-12-15T10:00:00+00:00" in body
+    # meta line (24-hour local time, not raw ISO)
+    assert format_timestamp("2026-12-15T10:00:00+00:00") in body
+    assert "2026-12-15T10:00:00+00:00" not in body
     assert "AIS-N2-2026-04" in body
     assert "Verzeichnisse.pdf" in body
     assert "1 warning" in body
@@ -268,7 +272,8 @@ def test_latest_summary_and_index_tile(tmp_path):
 
     body = create_app(config).test_client().get("/").get_data(as_text=True)
     assert "/ais-report" in body
-    assert "2026-12-15T10:00:00+00:00" in body
+    assert format_timestamp("2026-12-15T10:00:00+00:00") in body
+    assert "2026-12-15T10:00:00+00:00" not in body
     assert "covered_identical: 1" in body
 
 
@@ -306,3 +311,99 @@ timeout = 900
     assert action.type == "job"
     assert action.job == "ais_report"
     assert action.confirm is True
+
+
+def test_report_page_toc_and_verdict_filter_sort(tmp_path):
+    config = make_config(tmp_path)
+    payload = fixture_payload()
+    second = dict(payload["refinements"][0])
+    second.update({
+        "refinement_id": "AIS-33117-002",
+        "test_name": "TC_SCAS_02",
+        "verdict": "still_open",
+        "baseline_changed": False,
+    })
+    payload["refinements"].append(second)
+    markdown = (
+        "# AIS report\n\n"
+        "## Specs\n\n"
+        "### Detail\n\n"
+        "body\n"
+    )
+    write_report(config, payload, markdown=markdown)
+    client = create_app(config).test_client()
+
+    body = client.get("/ais-report").get_data(as_text=True)
+    assert 'class="report-toc"' in body
+    assert 'href="#specs"' in body
+    assert 'href="#detail"' in body
+    assert '<h2 id="specs">' in body
+
+    filtered = client.get("/ais-report?verdict=KEEP_AS_IS").get_data(as_text=True)
+    assert "AIS-33117-002" in filtered
+    assert "AIS-33117-001" not in filtered
+    assert "still_open" not in filtered
+
+    sorted_desc = client.get("/ais-report?sort=refinement_id&dir=desc").get_data(as_text=True)
+    assert sorted_desc.find("AIS-33117-002") < sorted_desc.find("AIS-33117-001")
+
+
+def test_refinements_csv_download_quotes_fields(tmp_path):
+    config = make_config(tmp_path)
+    payload = fixture_payload()
+    payload["refinements"][0]["test_name"] = 'TC, "quoted"\nline'
+    write_report(config, payload)
+    client = create_app(config).test_client()
+    response = client.get("/ais-report/refinements.csv")
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    assert "attachment" in response.headers.get("Content-Disposition", "")
+    assert "ais-n2-refinements.csv" in response.headers.get("Content-Disposition", "")
+    rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
+    assert rows[0][0] == "refinement_id"
+    record = dict(zip(rows[0], rows[1]))
+    assert record["refinement_id"] == "AIS-33117-001"
+    assert record["test_name"] == 'TC, "quoted"\nline'
+    assert record["verdict"] == "covered_identical"
+
+
+def test_refinements_csv_404_without_report(tmp_path):
+    config = make_config(tmp_path)
+    assert create_app(config).test_client().get("/ais-report/refinements.csv").status_code == 404
+
+
+def test_ais_report_inline_run_button_and_login_link(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("""
+[state]
+dir = "state"
+
+[auth]
+operator_token = "secret"
+
+[jobs.ais_report]
+type = "command"
+command = ["true"]
+
+[actions.ais_report]
+label = "Generate AIS report"
+type = "job"
+job = "ais_report"
+confirm = true
+""")
+    config = load(path)
+    write_report(config, fixture_payload())
+    client = create_app(config).test_client()
+    body = client.get("/ais-report").get_data(as_text=True)
+    assert "Log in to run Generate AIS report" in body
+    assert "/login" in body
+
+    with client.session_transaction() as sess:
+        sess["operator"] = True
+        sess["csrf"] = "csrf-token"
+    body = client.get("/ais-report").get_data(as_text=True)
+    assert 'action="/actions/ais_report/run"' in body
+    assert 'name="_csrf" value="csrf-token"' in body
+    assert 'name="next" value="/ais-report"' in body
+    assert 'data-confirm="Run Generate AIS report?"' in body
+    assert ">Run Generate AIS report</button>" in body
