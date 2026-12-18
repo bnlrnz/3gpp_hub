@@ -85,6 +85,7 @@
     </form>
     <form method="post" action="{{ url_for('feed.refresh') }}">
       <input type="hidden" name="next" value="{{ request.path }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <button type="submit" class="primary">Refresh</button>
     </form>
   </div>

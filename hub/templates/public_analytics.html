@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Analytics · 3GPP Hub{% endblock %}
+{% block content %}
+  <h1>Analytics</h1>
+  <p class="sub">Selected statistics charts. Only reviewed images are published here; source data and generation details are not exposed.</p>
+
+  {% if releases %}
+  <div class="gallery">
+    {% for release in releases %}
+    <a class="tile" href="{{ url_for('publications.artifact', release_id=release.id, digest=release.digest, filename=release.filename) }}" target="_blank" rel="noreferrer">
+      <div class="thumb">
+        <img src="{{ url_for('publications.artifact', release_id=release.id, digest=release.digest, filename=release.filename) }}"
+             alt="{{ release.title }}" loading="lazy">
+      </div>
+      <div class="body">
+        <div class="name">{{ release.title }}</div>
+        {% if release.description %}<div class="meta">{{ release.description }}</div>{% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="notice">No public analytics have been published yet.</p>
+  {% endif %}
+{% endblock %}

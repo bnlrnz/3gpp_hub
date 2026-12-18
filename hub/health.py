@@ -19,6 +19,7 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, render_template
 
+from . import auth
 from .checks import scas_divergence
 from .config import resolve_app_icon
 from .jobs import JobRunner
@@ -633,6 +634,7 @@ def collect_inventory(config) -> dict:
 
 # -- routes ------------------------------------------------------------------
 @bp.get("/health")
+@auth.private_read
 def page():
     config = current_app.config["HUB"]
     return render_template(
@@ -643,6 +645,7 @@ def page():
 
 
 @bp.get("/health/data")
+@auth.private_read
 def data():
     config = current_app.config["HUB"]
     return jsonify(

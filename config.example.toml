@@ -16,6 +16,9 @@ status_url = "https://butler.b3lo.de/api/status"
 description = "Search the 3GPP specification PDF archive"
 category = "Specifications"
 icon = "logos/spec-butler.svg"
+# Listed on the public landing page when [access] public = true. The link
+# still points at Spec Butler, so its own HTTP Basic protection applies.
+public = true
 
 [[apps]]
 name = "SCAS Browser"
@@ -136,6 +139,14 @@ kinds = []
 operator_token_file = "/run/secrets/hub_operator_token"
 # session_secret_file = "/run/secrets/hub_session_secret"
 cookie_secure = false
+
+# Public access is opt-in. When enabled, anonymous visitors see only apps
+# marked `public = true`, the AIS report and reviewed analytics images from
+# the public catalogue (state/public/analytics). Health, Activity, Recent
+# changes and operator analytics stay behind the operator login. Publish
+# images explicitly with `3gpp-hub -c config.toml publish ...`.
+[access]
+public = false
 
 # --- Actions ------------------------------------------------------------
 # Allow-listed operations surfaced as buttons. type = "job" runs an existing

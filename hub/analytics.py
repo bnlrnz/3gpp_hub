@@ -1267,6 +1267,10 @@ def latest_views(config, limit: int = 8, images_only: bool = True) -> list[dict]
 @bp.get("/analytics")
 def page():
     config = current_app.config["HUB"]
+    if auth.is_public_visitor(config):
+        from .publications import public_releases
+
+        return render_template("public_analytics.html", releases=public_releases(config))
     analytics = config.analytics
     enabled = bool(analytics.enabled and analytics.tools)
     if not enabled:
@@ -1349,6 +1353,7 @@ def generate():
 
 
 @bp.get("/analytics/status/<tool_slug>/<run_id>")
+@auth.private_read
 def status(tool_slug: str, run_id: str):
     config = current_app.config["HUB"]
     manifest = get_run(config, tool_slug, run_id)
@@ -1384,6 +1389,7 @@ def _serve(directory: Path, name: str):
 
 
 @bp.get("/analytics/artifact/<tool_slug>/imported/<path:name>")
+@auth.private_read
 def imported_artifact(tool_slug: str, name: str):
     config = current_app.config["HUB"]
     if not _safe(tool_slug):
@@ -1392,6 +1398,7 @@ def imported_artifact(tool_slug: str, name: str):
 
 
 @bp.get("/analytics/artifact/<tool_slug>/<run_id>/<path:name>")
+@auth.private_read
 def artifact(tool_slug: str, run_id: str, name: str):
     config = current_app.config["HUB"]
     return artifact_response(config, tool_slug, run_id, name)
@@ -1408,6 +1415,7 @@ def artifact_response(config, tool_slug: str, run_id: str, name: str):
 
 
 @bp.get("/analytics/runs")
+@auth.private_read
 def runs():
     config = current_app.config["HUB"]
     try:
@@ -1509,6 +1517,7 @@ def bundle_visible(config, items: list[dict]) -> io.BytesIO:
 
 
 @bp.post("/analytics/download-visible")
+@auth.operator_required
 def download_visible():
     config = current_app.config["HUB"]
     auth.require_csrf()
@@ -1532,7 +1541,9 @@ def download_visible():
 
 
 @bp.post("/analytics/import")
+@auth.operator_required
 def rescan():
+    auth.require_csrf()
     config = current_app.config["HUB"]
     try:
         count = import_existing(config)
