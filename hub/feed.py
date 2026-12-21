@@ -56,7 +56,13 @@ CREATE TABLE IF NOT EXISTS meta (
 """
 
 SCAS_KINDS = {"scas.new_document", "scas.divergence", "scas.divergence_cleared"}
-SPEC_KINDS = {"spec.new_pdf", "spec.removed_pdf", "spec.catalog_updated"}
+SPEC_KINDS = {
+    "spec.new_pdf",
+    "spec.removed_pdf",
+    "spec.docx_fallback",
+    "spec.docx_fallback_cleared",
+    "spec.catalog_updated",
+}
 NEW_DOCUMENT_KINDS = {"scas.new_document", "spec.new_pdf"}
 
 _DOC_ID = re.compile(r"^(\d{2})(\d{3})(?:[-_].*)?$")
@@ -72,8 +78,10 @@ def normalize_spec(value: object) -> str:
     if not text:
         return ""
     name = text.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-    if name.lower().endswith(".pdf"):
-        name = name[:-4]
+    for suffix in (".pdf", ".docx", ".doc"):
+        if name.lower().endswith(suffix):
+            name = name[: -len(suffix)]
+            break
     if "." in name:
         parts = re.findall(r"\d+", name)
         if len(parts) >= 2:
@@ -331,19 +339,39 @@ def record_job_results(config, results, previous_statuses=None) -> list[dict]:
 def _scan_pdfs(con: sqlite3.Connection, archive: Path) -> list[dict]:
     try:
         current = sorted(path.name for path in archive.glob("*.pdf") if path.is_file())
+        docx_files = sorted(
+            path
+            for path in archive.iterdir()
+            if path.is_file() and path.suffix.lower() in (".doc", ".docx")
+        )
     except OSError:
         return []
 
+    pdf_stems = {Path(name).stem for name in current}
+    current_fallbacks = sorted(
+        path.name for path in docx_files if path.stem not in pdf_stems
+    )
     raw = _meta_get(con, "spec_pdfs")
     current_set = set(current)
     if raw is None:
         _meta_set(con, "spec_pdfs", json.dumps(current))
+        _meta_set(con, "spec_docx_fallbacks", json.dumps(current_fallbacks))
         return []
 
     try:
         previous = {str(name) for name in json.loads(raw)}
     except (ValueError, TypeError):
         previous = set()
+
+    raw_fallbacks = _meta_get(con, "spec_docx_fallbacks")
+    try:
+        previous_fallbacks = (
+            {str(name) for name in json.loads(raw_fallbacks)}
+            if raw_fallbacks is not None
+            else set()
+        )
+    except (ValueError, TypeError):
+        previous_fallbacks = set()
 
     events: list[dict] = []
     for name in sorted(current_set - previous):
@@ -369,8 +397,38 @@ def _scan_pdfs(con: sqlite3.Connection, archive: Path) -> list[dict]:
                 payload={"filename": name},
             )
         )
+    fallback_set = set(current_fallbacks)
+    for name in sorted(fallback_set - previous_fallbacks):
+        events.append(
+            _event(
+                key=f"spec.docx_fallback:{name}",
+                kind="spec.docx_fallback",
+                source="spec",
+                severity="warn",
+                title=f"Spec PDF conversion failed: DOCX fallback {name}",
+                detail=(
+                    "A newer document version is available as DOC/DOCX only; "
+                    "the PDF is missing."
+                ),
+                subject=normalize_spec(name),
+                payload={"filename": name},
+            )
+        )
+    for name in sorted(previous_fallbacks - fallback_set):
+        events.append(
+            _event(
+                key=f"spec.docx_fallback_cleared:{name}",
+                kind="spec.docx_fallback_cleared",
+                source="spec",
+                title=f"Spec DOCX fallback cleared {name}",
+                detail="A PDF is now available or the DOC/DOCX file was removed.",
+                subject=normalize_spec(name),
+                payload={"filename": name},
+            )
+        )
 
     _meta_set(con, "spec_pdfs", json.dumps(current))
+    _meta_set(con, "spec_docx_fallbacks", json.dumps(current_fallbacks))
     return events
 
 

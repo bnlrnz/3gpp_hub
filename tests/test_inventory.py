@@ -146,6 +146,37 @@ def test_inventory_counts_and_matching(tmp_path):
     assert summary["Warnings"] == 0
 
 
+def test_docx_fallback_is_reported(tmp_path):
+    config = make_config(tmp_path, inventory_config())
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    (archive / "33511-k00.pdf").write_bytes(b"%PDF-1.4")
+    (archive / "23502-k40.docx").write_bytes(b"PK")
+    (archive / "33511-k00.docx").write_bytes(b"PK")  # same stem as PDF: not fallback
+    make_catalog(tmp_path)
+    (tmp_path / "expected.txt").write_text("33.511\n23.502\n")
+    (tmp_path / "scas_expected.txt").write_text("33.511\n")
+
+    result = collect_inventory(config)
+    spec_archive = result["spec_archive"]
+    assert spec_archive["pdf_count"] == 1
+    assert spec_archive["docx_count"] == 2
+    assert spec_archive["conversion_failures"] == {
+        "count": 1, "items": ["23.502 k40"],
+    }
+    assert "23.502 k40" in spec_archive["latest"]
+    assert any(
+        warning["source"] == "spec_archive" and "DOCX fallback" in warning["message"]
+        for warning in result["warnings"]
+    )
+    summary = {item["label"]: item["value"] for item in result["summary"]}
+    assert summary["DOCX fallbacks"] == 1
+
+    body = create_app(config).test_client().get("/health").get_data(as_text=True)
+    assert "23.502 k40" in body
+    assert "DOCX fallback" in body
+
+
 def test_health_page_renders_non_empty_inventory_lists(tmp_path):
     config = make_config(tmp_path, inventory_config())
     make_archive(tmp_path)

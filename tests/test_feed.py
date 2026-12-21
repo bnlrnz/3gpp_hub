@@ -71,6 +71,29 @@ def test_removed_pdf_is_recorded(tmp_path):
     assert events[0]["key"] == "spec.removed_pdf:33511-k00.pdf"
 
 
+def test_docx_fallback_event_and_cleared(tmp_path):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    (archive / "33128-g30.pdf").write_text("pdf")
+    config = make_config(tmp_path, archive=archive)
+    assert feed.record_spec_changes(config) == []
+
+    (archive / "23502-k40.docx").write_bytes(b"PK")
+    events = feed.record_spec_changes(config)
+    assert [event["kind"] for event in events] == ["spec.docx_fallback"]
+    event = events[0]
+    assert event["severity"] == "warn"
+    assert event["subject"] == "23.502"
+    assert "23502-k40.docx" in event["title"]
+    assert event["key"] == "spec.docx_fallback:23502-k40.docx"
+    assert feed.record_spec_changes(config) == []
+
+    (archive / "23502-k40.pdf").write_bytes(b"%PDF")
+    kinds = [event["kind"] for event in feed.record_spec_changes(config)]
+    assert "spec.new_pdf" in kinds
+    assert "spec.docx_fallback_cleared" in kinds
+
+
 def test_catalog_baseline_then_generated_at_change(tmp_path):
     catalog = tmp_path / "spec_titles.json"
     catalog.write_text(json.dumps({"generated_at": "2026-01-01T00:00:00Z"}))

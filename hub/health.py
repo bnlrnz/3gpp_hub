@@ -362,11 +362,13 @@ def _collect_spec_archive(config, warnings: list[dict]) -> dict:
         "path": str(path) if path else None,
         "exists": False,
         "pdf_count": 0,
+        "docx_count": 0,
         "doc_count": 0,
         "release_count": 0,
         "releases": [],
         "latest": [],
         "parse_failures": _capped([]),
+        "conversion_failures": _capped([]),
         "catalog": {},
         "missing_titles": _capped([]),
         "expected_count": 0,
@@ -383,16 +385,50 @@ def _collect_spec_archive(config, warnings: list[dict]) -> dict:
         else:
             archive["exists"] = True
             failures: list[str] = []
+            pdf_stems: set[str] = set()
+            docx_files: list[Path] = []
             for entry in sorted(base.iterdir()):
-                if not entry.is_file() or entry.suffix.lower() != ".pdf":
+                if not entry.is_file():
                     continue
-                archive["pdf_count"] += 1
+                suffix = entry.suffix.lower()
+                if suffix == ".pdf":
+                    archive["pdf_count"] += 1
+                    pdf_stems.add(entry.stem)
+                    item = _parse_spec_filename(entry.stem)
+                    if item is None:
+                        failures.append(entry.name)
+                    else:
+                        parsed.append(item)
+                        specs.add(item["spec"])
+                elif suffix in (".doc", ".docx"):
+                    archive["docx_count"] += 1
+                    docx_files.append(entry)
+
+            fallbacks: list[str] = []
+            for entry in docx_files:
+                if entry.stem in pdf_stems:
+                    continue
                 item = _parse_spec_filename(entry.stem)
                 if item is None:
                     failures.append(entry.name)
+                    fallbacks.append(entry.stem)
                 else:
                     parsed.append(item)
                     specs.add(item["spec"])
+                    label = (
+                        f"{item['spec']} {item['tag']}" if item["tag"] else item["spec"]
+                    )
+                    fallbacks.append(label)
+            archive["conversion_failures"] = _capped(fallbacks)
+            if fallbacks:
+                shown = archive["conversion_failures"]["items"][:5]
+                suffix = "…" if len(fallbacks) > len(shown) else ""
+                _warn(
+                    warnings,
+                    "spec_archive",
+                    f"{len(fallbacks)} DOCX fallback(s) without PDF "
+                    f"(conversion failed or pending): {', '.join(shown)}{suffix}",
+                )
             archive["doc_count"] = len(specs)
             archive["parse_failures"] = _capped(failures)
 
@@ -617,6 +653,7 @@ def collect_inventory(config) -> dict:
     failing, stale = _job_summary(config)
     summary = [
         {"label": "Spec PDFs", "value": archive["pdf_count"]},
+        {"label": "DOCX fallbacks", "value": archive["conversion_failures"]["count"]},
         {"label": "Unique specs", "value": archive["doc_count"]},
         {"label": "SCAS docs", "value": scas["docs"]},
         {"label": "SCAS tests", "value": scas["tests"]},

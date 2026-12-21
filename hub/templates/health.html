@@ -137,6 +137,7 @@
   {% else %}
     <div class="stat-grid">
       <div class="stat"><span class="value">{{ archive.pdf_count }}</span><span class="label">PDFs</span></div>
+      <div class="stat"><span class="value">{{ archive.conversion_failures.count }}</span><span class="label">DOCX fallbacks</span></div>
       <div class="stat"><span class="value">{{ archive.doc_count }}</span><span class="label">Unique specs</span></div>
       <div class="stat"><span class="value">{{ archive.release_count }}</span><span class="label">Releases</span></div>
       <div class="stat"><span class="value">{{ archive.missing_titles.count }}</span><span class="label">Missing titles</span></div>
@@ -145,6 +146,13 @@
 
     {% if archive.latest %}
       <p class="muted">Latest: {{ archive.latest | join(", ") }}</p>
+    {% endif %}
+
+    {% if archive.conversion_failures.count %}
+      <details open>
+        <summary>{{ archive.conversion_failures.count }} DOCX fallback(s) without PDF (conversion failed or pending)</summary>
+        <p class="muted">{{ archive.conversion_failures["items"] | join(", ") }}{% if archive.conversion_failures.count > archive.conversion_failures["items"] | length %} …{% endif %}</p>
+      </details>
     {% endif %}
 
     {% if archive.catalog.path %}
@@ -182,7 +190,7 @@
 
     {% if archive.parse_failures.count %}
       <details>
-        <summary>{{ archive.parse_failures.count }} PDFs with a non-standard filename</summary>
+        <summary>{{ archive.parse_failures.count }} archive files with a non-standard filename</summary>
         <p class="muted">{{ archive.parse_failures["items"] | join(", ") }}{% if archive.parse_failures.count > archive.parse_failures["items"] | length %} …{% endif %}</p>
       </details>
     {% endif %}
