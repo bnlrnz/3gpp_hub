@@ -117,21 +117,39 @@ class JobRunner:
     def scas_database(self, job: Job) -> Path:
         return self.config.state_dir / "scas" / "scas.db"
 
+    @staticmethod
+    def _tail(stdout: str | bytes | None, stderr: str | bytes | None) -> str:
+        def text(value: str | bytes | None) -> str:
+            if value is None:
+                return ""
+            if isinstance(value, bytes):
+                return value.decode("utf-8", errors="replace")
+            return value
+        return (text(stdout) + text(stderr))[-TAIL:]
+
     def _exec(self, argv: list[str], cwd: Path | None, timeout: int,
-              env: dict[str, str] | None = None) -> str:
+              env: dict[str, str] | None = None, label: str | None = None) -> str:
+        label = label or Path(argv[0]).name
         merged = {**os.environ, **(env or {})}
-        result = subprocess.run(
-            argv,
-            cwd=str(cwd) if cwd else None,
-            env=merged,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-        combined = (result.stdout + result.stderr)[-TAIL:]
+        try:
+            result = subprocess.run(
+                argv,
+                cwd=str(cwd) if cwd else None,
+                env=merged,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as error:
+            combined = self._tail(error.stdout, error.stderr)
+            message = f"{label} timed out after {timeout}s"
+            if combined:
+                message += f":\n{combined}"
+            raise RuntimeError(message) from error
+        combined = self._tail(result.stdout, result.stderr)
         if result.returncode != 0:
             raise RuntimeError(
-                f"{Path(argv[0]).name} exited with {result.returncode}:\n{combined}"
+                f"{label} exited with {result.returncode}:\n{combined}"
             )
         return combined
 
@@ -156,12 +174,14 @@ class JobRunner:
                  "--latest", "-o", str(workdir)],
                 cwd=downloader.parent,
                 timeout=job.timeout,
+                label=downloader.name,
             )
             self._exec(
                 [sys.executable, str(processor), "-f", str(workdir)],
                 cwd=workdir,
                 timeout=job.timeout,
                 env={"SCAS_PROCESSOR_LOG": str(workdir / "update.log")},
+                label=processor.name,
             )
             if job.etsi_ingest:
                 etsi_ingest = Path(job.etsi_ingest).expanduser().resolve()
@@ -178,6 +198,7 @@ class JobRunner:
                     cwd=workdir,
                     timeout=job.timeout,
                     env={"SCAS_PROCESSOR_LOG": str(workdir / "update.log")},
+                    label=etsi_ingest.name,
                 )
             self._validate_scas(database)
 

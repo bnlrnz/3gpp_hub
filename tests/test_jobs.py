@@ -42,6 +42,42 @@ command = ["{sys.executable}", "-c", "import sys; sys.exit(4)"]
     assert "exited with 4" in status["error"]
 
 
+def test_command_job_reports_timeout_with_output_tail(tmp_path):
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.slow]
+type = "command"
+timeout = 1
+command = ["{sys.executable}", "-c", "import time; print('partial progress', flush=True); time.sleep(5)"]
+""")
+    status = JobRunner(config).run("slow")
+    assert status["status"] == "failed"
+    assert "timed out after 1s" in status["error"]
+    assert "partial progress" in status["error"]
+
+
+def test_scas_failure_names_failed_step(tmp_path):
+    downloader, processor, scas_list = _fake_scas(
+        tmp_path, "import sys\nprint('processor log')\nsys.exit(2)\n"
+    )
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.scas]
+type = "scas"
+downloader = "{downloader}"
+processor = "{processor}"
+scas_list = "{scas_list}"
+""")
+    status = JobRunner(config).run("scas")
+    assert status["status"] == "failed"
+    assert "processor.py exited with 2" in status["error"]
+    assert "processor log" in status["error"]
+
+
 def test_job_busy_when_lock_held(tmp_path):
     config = make_config(tmp_path, f"""
 [state]

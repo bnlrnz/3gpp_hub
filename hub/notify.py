@@ -10,6 +10,17 @@ from pathlib import Path
 from .config import Notify
 
 
+def _error_summary(error: str) -> str:
+    lines = [line.strip() for line in error.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    if len(lines) == 1 or lines[0] == lines[-1]:
+        summary = lines[0]
+    else:
+        summary = f"{lines[0]} {lines[-1]}"
+    return summary if len(summary) <= 300 else summary[:297] + "..."
+
+
 def format_digest(results: list[dict]) -> str:
     lines = []
     for result in results:
@@ -17,7 +28,7 @@ def format_digest(results: list[dict]) -> str:
         if result.get("duration_s") is not None:
             line += f" ({result['duration_s']}s)"
         if result.get("error"):
-            line += f"\n  error: {result['error'].splitlines()[0]}"
+            line += f"\n  error: {_error_summary(result['error'])}"
         lines.append(line)
         new_documents = result.get("new_documents")
         if new_documents:
