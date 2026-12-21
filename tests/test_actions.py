@@ -178,6 +178,67 @@ def test_failed_action_records_error_and_event(tmp_path):
     assert failed and failed[0]["severity"] == "error"
 
 
+def test_command_action_timeout_reports_tail(tmp_path, monkeypatch):
+    monkeypatch.setattr(actions, "PROGRESS_INTERVAL", 0.05)
+    config = make_config(tmp_path)
+    config.actions["echo"].timeout = 1
+    config.actions["echo"].command = [
+        sys.executable,
+        "-c",
+        "import time; print('before timeout', flush=True); time.sleep(5)",
+    ]
+    actions.start(config, "echo")
+    status = wait(config, "echo")
+    assert status["status"] == "failed"
+    assert "timed out after 1s" in status["error"]
+    assert "before timeout" in status["error"]
+
+
+def test_command_action_reports_signal_name(tmp_path):
+    config = make_config(tmp_path)
+    config.actions["echo"].command = [
+        sys.executable,
+        "-c",
+        "import os, signal; os.kill(os.getpid(), signal.SIGTERM)",
+    ]
+    actions.start(config, "echo")
+    status = wait(config, "echo")
+    assert status["status"] == "failed"
+    assert "was killed by SIGTERM (15)" in status["error"]
+    assert "timeout: 3600s" in status["error"]
+
+
+def _process_running(pid: int) -> bool:
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().split()[2]
+    except FileNotFoundError:
+        return False
+    return state != "Z"
+
+
+def test_command_action_timeout_kills_child_process_group(tmp_path, monkeypatch):
+    monkeypatch.setattr(actions, "PROGRESS_INTERVAL", 0.05)
+    config = make_config(tmp_path)
+    config.actions["echo"].timeout = 1
+    pid_file = tmp_path / "child.pid"
+    script = (
+        "import pathlib, subprocess, sys, time; "
+        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid)); "
+        "print('spawned', flush=True); time.sleep(30)"
+    )
+    config.actions["echo"].command = [sys.executable, "-c", script]
+    actions.start(config, "echo")
+    status = wait(config, "echo")
+    assert status["status"] == "failed"
+    assert "timed out after 1s" in status["error"]
+    pid = int(pid_file.read_text())
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and _process_running(pid):
+        time.sleep(0.05)
+    assert not _process_running(pid)
+
+
 def test_http_action_posts_json(tmp_path, monkeypatch):
     seen = {}
 

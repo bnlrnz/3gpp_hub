@@ -58,6 +58,21 @@ command = ["{sys.executable}", "-c", "import time; print('partial progress', flu
     assert "partial progress" in status["error"]
 
 
+def test_command_job_reports_signal_name(tmp_path):
+    config = make_config(tmp_path, f"""
+[state]
+dir = "state"
+
+[jobs.signal]
+type = "command"
+command = ["{sys.executable}", "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"]
+""")
+    status = JobRunner(config).run("signal")
+    assert status["status"] == "failed"
+    assert "was killed by SIGTERM (15)" in status["error"]
+    assert "timeout: 3600s" in status["error"]
+
+
 def test_scas_failure_names_failed_step(tmp_path):
     downloader, processor, scas_list = _fake_scas(
         tmp_path, "import sys\nprint('processor log')\nsys.exit(2)\n"

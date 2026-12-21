@@ -30,6 +30,8 @@ from . import auth, feed
 from .checks import scas_divergence
 from .config import Action, Config
 from .jobs import JobRunner
+from .notify import error_summary
+from .proc import describe_exit, kill_process_group
 
 bp = Blueprint("actions", __name__)
 
@@ -229,6 +231,7 @@ def _run_command(
     # Python children would otherwise block-buffer stdout when writing to a
     # file, defeating the live progress tail below.
     merged.setdefault("PYTHONUNBUFFERED", "1")
+    started = time.monotonic()
     timeout = max(1, int(action.timeout))
     output_path = log_path(config, action.name)
 
@@ -240,14 +243,19 @@ def _run_command(
             stdout=log,
             stderr=subprocess.STDOUT,
             text=True,
+            start_new_session=True,
         )
-        deadline = time.monotonic() + timeout
+        deadline = started + timeout
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                process.kill()
+                kill_process_group(process)
                 process.wait()
-                raise subprocess.TimeoutExpired(action.command, timeout)
+                combined = _tail(_read_tail(output_path))
+                message = f"{Path(action.command[0]).name} timed out after {timeout}s"
+                if combined:
+                    message += f":\n{combined}"
+                raise RuntimeError(message)
             try:
                 returncode = process.wait(timeout=min(PROGRESS_INTERVAL, remaining))
                 break
@@ -255,10 +263,11 @@ def _run_command(
                 if progress is not None:
                     progress(_tail(_read_tail(output_path)))
 
+    elapsed = time.monotonic() - started
     combined = _tail(_read_tail(output_path))
     if returncode != 0:
         raise RuntimeError(
-            f"{Path(action.command[0]).name} exited with {returncode}:\n{combined}"
+            f"{describe_exit(Path(action.command[0]).name, returncode, elapsed=elapsed, timeout=timeout)}:\n{combined}"
         )
     return combined or "command finished"
 
@@ -424,7 +433,7 @@ def _run(config: Config, action: Action, status: dict, lock) -> None:
             status,
             "action.failed",
             f"Action {action.label} failed",
-            _first_line(error),
+            error_summary(str(error)),
         )
     else:
         status.update(

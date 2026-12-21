@@ -209,6 +209,10 @@ let
     WorkingDirectory = cfg.stateDir;
     Restart = "always";
     RestartSec = 3;
+    # A child action (for example a LibreOffice conversion) can be chosen by
+    # the kernel OOM killer; do not let systemd stop the hub and every other
+    # action because of that.
+    OOMPolicy = "continue";
     UMask = "0027";
     NoNewPrivileges = true;
     PrivateTmp = true;

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .checks import scas_divergence, sqlite_doc_ids
 from .config import Config, Job
+from .proc import describe_exit, kill_process_group
 
 TAIL = 8000
 
@@ -131,25 +132,29 @@ class JobRunner:
               env: dict[str, str] | None = None, label: str | None = None) -> str:
         label = label or Path(argv[0]).name
         merged = {**os.environ, **(env or {})}
+        process = subprocess.Popen(
+            argv,
+            cwd=str(cwd) if cwd else None,
+            env=merged,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
         try:
-            result = subprocess.run(
-                argv,
-                cwd=str(cwd) if cwd else None,
-                env=merged,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired as error:
-            combined = self._tail(error.stdout, error.stderr)
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            kill_process_group(process)
+            stdout, stderr = process.communicate()
+            combined = self._tail(stdout, stderr)
             message = f"{label} timed out after {timeout}s"
             if combined:
                 message += f":\n{combined}"
-            raise RuntimeError(message) from error
-        combined = self._tail(result.stdout, result.stderr)
-        if result.returncode != 0:
+            raise RuntimeError(message)
+        combined = self._tail(stdout, stderr)
+        if process.returncode != 0:
             raise RuntimeError(
-                f"{label} exited with {result.returncode}:\n{combined}"
+                f"{describe_exit(label, process.returncode, timeout=timeout)}:\n{combined}"
             )
         return combined
 
